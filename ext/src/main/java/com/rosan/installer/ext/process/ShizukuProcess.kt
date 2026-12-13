@@ -11,7 +11,6 @@ import com.rosan.app_process.ParcelableBinder
 import com.rosan.app_process.ProcessManager
 import com.rosan.installer.ext.util.process.ProcessUtil
 import dalvik.system.PathClassLoader
-import java.io.File
 
 internal class ShizukuProcess @Keep constructor() :
     IShizukuProcess.Stub() {

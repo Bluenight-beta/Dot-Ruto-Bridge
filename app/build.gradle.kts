@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -41,13 +39,10 @@ android {
         aidl = true
         compose = true
     }
-
-    compileOptions {
-        isCoreLibraryDesugaringEnabled = true
-    }
 }
 
 dependencies {
+    testImplementation(libs.junit)
     implementation(project(":ext"))
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.animation)
@@ -96,6 +91,4 @@ dependencies {
     implementation("com.halilibo.compose-richtext:richtext-ui:1.0.0-alpha03")
     implementation("com.halilibo.compose-richtext:richtext-ui-material3:1.0.0-alpha03")
     implementation("com.halilibo.compose-richtext:richtext-commonmark:1.0.0-alpha03")
-
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

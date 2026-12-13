@@ -25,7 +25,6 @@
   <string name="dot_bridge_023">"Bearer authentication required. The Token is not in the shared text."</string>
   <string name="dot_bridge_024">"Dot local debug info"</string>
   <string name="dot_bridge_025">"Share Dot local debug info"</string>
-  <string name="dot_bridge_026">"Share connection info"</string>
   <string name="dot_bridge_027">"Back"</string>
   <string name="dot_bridge_028">"Connection status"</string>
   <string name="dot_bridge_029">"%1$s active"</string>
@@ -35,7 +34,6 @@
   <string name="dot_bridge_033">"Computer debugging has separate permissions and is not controlled by this sharing switch."</string>
   <string name="dot_bridge_034">"Secondary display sharing"</string>
   <string name="dot_bridge_035">"Dot can create and close one temporary display for this share."</string>
-  <string name="dot_bridge_036">"Last read: %1$s"</string>
   <string name="dot_bridge_037">"Sharing until stopped"</string>
   <string name="dot_bridge_038">"Sharing · %1$d:%2$02d left"</string>
   <string name="dot_bridge_039">"Start sharing"</string>
@@ -54,14 +52,8 @@
   <string name="dot_bridge_052">"Copied this share’s Token"</string>
   <string name="dot_bridge_053">"Copy Token"</string>
   <string name="dot_bridge_054">"The Token stays the same during this share and changes when you start a new one."</string>
-  <string name="dot_bridge_055">"Notifications"</string>
   <string name="dot_bridge_056">"Notification settings"</string>
-  <string name="dot_bridge_057">"Hide advanced options"</string>
-  <string name="dot_bridge_058">"Advanced options"</string>
   <string name="dot_bridge_059">"OpenAI MCP tunnel"</string>
-  <string name="dot_bridge_060">"Local bridge: %1$s"</string>
-  <string name="dot_bridge_061">"On"</string>
-  <string name="dot_bridge_062">"Off"</string>
   <string name="dot_bridge_063">"Secondary display only"</string>
   <string name="dot_bridge_064">"Not connected. A saved tunnel starts with sharing, for up to 10 minutes."</string>
   <string name="dot_bridge_065">"Connecting…"</string>
@@ -88,14 +80,12 @@
   <string name="dot_bridge_086">"Couldn\'t save encrypted settings. Your edits were not applied."</string>
   <string name="dot_bridge_087">"Done"</string>
   <string name="dot_bridge_088">"Sharing settings"</string>
-  <string name="dot_bridge_089">"Until stopped"</string>
   <string name="dot_bridge_090">"Temporary display management allowed"</string>
   <string name="dot_bridge_091">"Read-only · Selected display"</string>
   <string name="dot_bridge_092">"Control allowed"</string>
   <string name="dot_bridge_093">"No input"</string>
   <string name="dot_bridge_094">"Device permission: %1$s"</string>
   <string name="dot_bridge_095">"Sharing duration"</string>
-  <string name="dot_bridge_096">"10-minute share"</string>
   <string name="dot_bridge_097">"Sharing stops automatically after 10 minutes."</string>
   <string name="dot_bridge_098">"No timer. Closing this page does not stop sharing. Sharing does not restart after the app stops or the phone restarts."</string>
   <string name="dot_bridge_099">"Secondary display permissions"</string>

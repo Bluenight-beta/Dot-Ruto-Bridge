@@ -3,7 +3,6 @@ package com.rosan.ruto.service
 import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
-import android.util.Log
 import androidx.annotation.Keep
 import com.rosan.installer.ext.service.ServiceManager
 import com.rosan.installer.ext.util.IInputMethodManagerUtil
@@ -36,11 +35,9 @@ class ImeManagerService @Keep constructor(
     }
 
     override fun readyInput() {
-        val curImeId =
-            getCurrentImeId()
+        val curImeId = getCurrentImeId()
         if (curImeId == myImeId) return
         originalImeId = curImeId
-        Log.e("r0s", "back $originalImeId $this")
 
         manager.setImeEnabled(myImeId, true)
         manager.switchToTargetIme(myImeId)
@@ -48,7 +45,6 @@ class ImeManagerService @Keep constructor(
 
     override fun finishInput() {
         val curImeId = getCurrentImeId()
-        Log.e("r0s", "back $originalImeId, cur $curImeId $this")
         if (curImeId == originalImeId) return
 
         manager.setImeEnabled(originalImeId, true)
@@ -58,8 +54,6 @@ class ImeManagerService @Keep constructor(
 
     private fun <T> requireIme(action: (MyInputMethodService) -> T): T {
         val curImeId = getCurrentImeId()
-//        require(curImeId == myImeId) { "The input method must be ready first" }
-//        return action.invoke(MyInputMethodService.INSTANCE!!)
         try {
             if (curImeId != myImeId) {
                 readyInput()
@@ -82,9 +76,9 @@ class ImeManagerService @Keep constructor(
     }
 
     internal suspend fun textOnDisplay(
-        displayId: Int, kind: String, text: String, stillAllowed: () -> Boolean
+        displayId: Int, kind: String, text: String, verifyOutput: () -> Boolean, stillAllowed: () -> Boolean
     ): Boolean {
-        if (!stillAllowed()) return false
+        if (!stillAllowed() || !verifyOutput()) return false
         val switched = getCurrentImeId() != myImeId
         try {
             if (switched) readyInput()
@@ -102,7 +96,7 @@ class ImeManagerService @Keep constructor(
                 if (editor != null) delay(50)
                 var accepted = false
                 for (attempt in 0 until if (switched && editor == null) 20 else 1) {
-                    if (!stillAllowed()) return false
+                    if (!stillAllowed() || !verifyOutput()) return false
                     val result = if (getCurrentImeId() == myImeId) withContext(Dispatchers.Main) {
                         if (stillAllowed()) MyInputMethodService.INSTANCE?.commitOnDisplay(displayId, part, editor) else null
                     } else null

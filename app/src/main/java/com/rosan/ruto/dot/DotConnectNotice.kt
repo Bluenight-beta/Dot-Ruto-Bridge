@@ -9,38 +9,13 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.rosan.ruto.R
-import com.rosan.ruto.ui.activity.DotPreviewActivity
+import com.rosan.ruto.ui.activity.MainActivity
 
 internal object DotConnectNotice {
     private const val CHANNEL = "dot_connections"
-    private const val NOTIFICATION = 8056
     private const val MAIN_READ = 8058
     private const val LISTENING = 8057
     private const val LISTEN_CHANNEL = "dot_listening"
-
-    fun connected(context: Context) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (!manager.areNotificationsEnabled()) return
-        manager.createNotificationChannel(NotificationChannel(
-            CHANNEL, context.getString(R.string.dot_notice_secondary_channel), NotificationManager.IMPORTANCE_HIGH
-        ))
-        val preview = PendingIntent.getActivity(
-            context, 0, Intent(context, DotPreviewActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        // If permission is revoked while this request is in flight, leave sharing unaffected.
-        runCatching {
-            manager.notify(NOTIFICATION, NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_dot_face)
-                .setContentTitle(context.getString(R.string.dot_notice_secondary_title))
-                .setContentText(context.getString(R.string.dot_notice_secondary_body))
-                .setContentIntent(preview)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setTimeoutAfter(10 * 60 * 1_000L)
-                .setAutoCancel(true)
-                .build())
-        }
-    }
 
     fun mainConnected(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -63,7 +38,7 @@ internal object DotConnectNotice {
         }
     }
 
-    fun listening(context: Context) {
+    fun listening(context: Context, previewId: String? = null) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (!manager.areNotificationsEnabled()) return
         manager.createNotificationChannel(NotificationChannel(
@@ -72,10 +47,18 @@ internal object DotConnectNotice {
         val stop = PendingIntent.getBroadcast(context, 0, Intent(context, StopDotShareReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         runCatching {
+            val preview = previewId?.let {
+                PendingIntent.getActivity(context, 0, MainActivity.previewIntent(context, it), PendingIntent.FLAG_IMMUTABLE)
+            }
+            // Update the existing sharing notice. Connecting must not add a second notification.
             manager.notify(LISTENING, NotificationCompat.Builder(context, LISTEN_CHANNEL)
                 .setSmallIcon(R.drawable.ic_dot_face)
-                .setContentTitle(context.getString(R.string.dot_notice_sharing_title))
-                .setContentText(context.getString(R.string.dot_notice_sharing_body))
+                .setContentTitle(context.getString(if (preview == null) R.string.dot_notice_sharing_title
+                    else R.string.dot_notice_secondary_title))
+                .setContentText(context.getString(if (preview == null) R.string.dot_notice_sharing_body
+                    else R.string.dot_notice_secondary_body))
+                .setContentIntent(preview)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .addAction(0, context.getString(R.string.dot_notice_stop), stop)
@@ -85,15 +68,10 @@ internal object DotConnectNotice {
 
     fun clear(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.let {
-            it.cancel(NOTIFICATION)
             it.cancel(MAIN_READ)
             it.cancel(LISTENING)
         }
     }
-}
-
-internal object DotShareRegistry {
-    @Volatile var active: DotShareSession? = null
 }
 
 class StopDotShareReceiver : BroadcastReceiver() {

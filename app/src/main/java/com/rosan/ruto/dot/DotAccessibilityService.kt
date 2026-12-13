@@ -23,13 +23,22 @@ class DotAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    internal fun read(displayId: Int, width: Int, height: Int): ByteArray? {
+    private fun window(displayId: Int): AccessibilityWindowInfo? {
         if (displayId <= 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        val win = windowsOnAllDisplays[displayId]?.filter {
+        return windowsOnAllDisplays[displayId]?.filter {
             it.displayId == displayId && it.type == AccessibilityWindowInfo.TYPE_APPLICATION
         }?.maxWithOrNull(compareBy<AccessibilityWindowInfo> { it.isFocused || it.isActive }.thenBy { it.layer })
-            ?: return null
+    }
+
+    internal fun foreground(displayId: Int): DotWindow? {
+        val win = window(displayId) ?: return null
+        return DotWindow(win.id, win.root?.packageName?.toString())
+    }
+
+    internal fun read(displayId: Int, width: Int, height: Int, expected: DotWindow): JSONObject? {
+        val win = window(displayId)?.takeIf { it.id == expected.id } ?: return null
         val content = win.root ?: return null
+        if (content.packageName?.toString() != expected.packageName) return null
         val list = JSONArray()
         var visited = 0
         fun visit(node: AccessibilityNodeInfo, depth: Int) {
@@ -56,6 +65,5 @@ class DotAccessibilityService : AccessibilityService() {
         if (list.length() == 0) return null
         return JSONObject().put("window", win.id).put("display", displayId).put("width", width).put("height", height)
             .put("coordinate_space", "original_display_pixels").put("nodes", list)
-            .toString().toByteArray(Charsets.UTF_8)
     }
 }

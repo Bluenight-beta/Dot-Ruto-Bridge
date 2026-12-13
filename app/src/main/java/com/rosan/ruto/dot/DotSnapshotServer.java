@@ -10,8 +10,12 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 
-/** Short-lived, opt-in, localhost-only frame server. No command or input endpoint. */
+/** Opt-in localhost server. Only explicitly supplied callbacks are exposed. */
 public final class DotSnapshotServer implements AutoCloseable {
+    // The session supplies a fixed, client-safe rejection. Never expose arbitrary exception text.
+    static class Rejection extends RuntimeException {
+        Rejection(String reason) { super(reason); }
+    }
     public interface Snapshot { byte[] capture() throws Exception; }
     public interface Creator { boolean create() throws Exception; }
     public interface Preset { boolean select(String key) throws Exception; }
@@ -39,6 +43,7 @@ public final class DotSnapshotServer implements AutoCloseable {
     private final long deadline;
     private volatile boolean open = true;
     private Socket client;
+    private Runnable onClosed;
 
     public DotSnapshotServer(Snapshot snapshot) throws IOException { this(snapshot, null, null); }
 
@@ -117,7 +122,6 @@ public final class DotSnapshotServer implements AutoCloseable {
         authorization = ascii("Bearer " + token);
         listener = new ServerSocket();
         listener.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[]{127,0,0,1}), 0), 1);
-        listener.setSoTimeout(1000);
         deadline = durationMinutes == 0 ? 0 : System.nanoTime() + TimeUnit.MINUTES.toNanos(durationMinutes);
         Thread worker = new Thread(() -> serve(snapshot), "DotSnapshot");
         worker.setDaemon(true);
@@ -138,6 +142,10 @@ public final class DotSnapshotServer implements AutoCloseable {
         try {
             while (isActive()) {
                 Socket next;
+                if (deadline != 0) {
+                    long timeout = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+                    listener.setSoTimeout((int) Math.max(1, Math.min(Integer.MAX_VALUE, timeout)));
+                }
                 try { next = listener.accept(); }
                 catch (SocketTimeoutException ignored) { continue; }
                 try (Socket connection = next) {
@@ -146,7 +154,11 @@ public final class DotSnapshotServer implements AutoCloseable {
                         client = connection;
                     }
                     connection.setSoTimeout(1000);
-                    handle(connection, snapshot);
+                    try {
+                        handle(connection, snapshot);
+                    } catch (Rejection rejected) {
+                        if (isActive()) respond(connection, "409 Conflict", "text/plain", ascii(rejected.getMessage()));
+                    }
                 } catch (IOException ignored) {
                     // A failed or closed client must not abort the entire share.
                 } finally {
@@ -224,17 +236,21 @@ public final class DotSnapshotServer implements AutoCloseable {
                 respond(socket, "400 Bad Request", "text/plain", ascii("Bad coordinates"));
                 return;
             }
-            if (recentFrame == null || !recentFrame.equals(frameHeader)
-                    || System.nanoTime() - recentTime > TimeUnit.SECONDS.toNanos(30)) {
-                respond(socket, "409 Conflict", "text/plain", ascii("Read a fresh secondary frame first; do not retry blindly"));
+            if (recentFrame == null || !recentFrame.equals(frameHeader)) {
+                respond(socket, "409 Conflict", "text/plain", ascii("FRAME_INVALID: Read a fresh secondary frame first."));
                 return;
             }
             recentFrame = null;
+            if (System.nanoTime() - recentTime >= TimeUnit.SECONDS.toNanos(30)) {
+                respond(socket, "409 Conflict", "text/plain", ascii("FRAME_EXPIRED: Read a fresh secondary frame."));
+                return;
+            }
             int x = Integer.parseInt(action.group(2)), y = Integer.parseInt(action.group(3));
             int endX = swipe ? Integer.parseInt(action.group(4)) : x;
             int endY = swipe ? Integer.parseInt(action.group(5)) : y;
             boolean accepted;
             try { accepted = gesture.run(action.group(1), x, y, endX, endY); }
+            catch (Rejection rejected) { throw rejected; }
             catch (Exception ignored) { accepted = false; }
             if (isActive()) respond(socket, accepted ? "200 OK" : "409 Conflict", "text/plain",
                     ascii(accepted ? "Input accepted; read the secondary frame again to verify outcome."
@@ -245,6 +261,7 @@ public final class DotSnapshotServer implements AutoCloseable {
         if (wantsPreset) {
             boolean changed;
             try { changed = preset.select(selectedPreset.group(1)); }
+            catch (Rejection rejected) { throw rejected; }
             catch (Exception ignored) { changed = false; }
             if (isActive()) respond(socket, changed ? "200 OK" : "409 Conflict", "text/plain",
                     ascii(changed ? "Dot display preset selected; read a fresh frame." :
@@ -254,6 +271,7 @@ public final class DotSnapshotServer implements AutoCloseable {
         if (wantsDisplay || wantsRelease) {
             boolean done;
             try { done = (wantsRelease ? releaser : creator).create(); }
+            catch (Rejection rejected) { throw rejected; }
             catch (Exception ignored) { done = false; }
             if (isActive()) respond(socket, done ? "200 OK" : "409 Conflict", "text/plain",
                     ascii(done ? (wantsRelease ? "Dot display released" : "Dot display ready") : "Dot display unavailable"));
@@ -261,6 +279,7 @@ public final class DotSnapshotServer implements AutoCloseable {
         }
         byte[] frame;
         try { frame = (wantsMain ? mainSnapshot : wantsFull ? fullSnapshot : wantsNodes ? nodes : wantsObservation ? observation : snapshot).capture(); }
+        catch (Rejection rejected) { throw rejected; }
         catch (Exception ignored) { frame = null; }
         if (!isActive()) return;
         if (frame == null || frame.length == 0 || frame.length > 4_000_000) {
@@ -336,9 +355,28 @@ public final class DotSnapshotServer implements AutoCloseable {
         out.flush();
     }
 
-    @Override public synchronized void close() {
-        open = false;
+    public void onClosed(Runnable callback) {
+        synchronized (this) {
+            if (open) {
+                onClosed = callback;
+                return;
+            }
+        }
+        callback.run();
+    }
+
+    @Override public void close() {
+        Runnable callback;
+        Socket current;
+        synchronized (this) {
+            if (!open) return;
+            open = false;
+            current = client;
+            callback = onClosed;
+            onClosed = null;
+        }
         try { listener.close(); } catch (IOException ignored) {}
-        if (client != null) try { client.close(); } catch (IOException ignored) {}
+        if (current != null) try { current.close(); } catch (IOException ignored) {}
+        if (callback != null) callback.run();
     }
 }

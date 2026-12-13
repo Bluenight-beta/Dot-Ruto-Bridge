@@ -7,15 +7,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
+import com.rosan.ruto.dot.DotShareController
 import com.rosan.ruto.service.KeepAliveService
 import com.rosan.ruto.ui.NavGraph
 import com.rosan.ruto.ui.compose.theme.RutoTheme
 
 class MainActivity : ComponentActivity() {
     private val openDot = mutableStateOf(false)
+    private val preview = mutableStateOf<String?>(null)
 
     companion object {
         private const val OPEN_DOT = "com.rosan.ruto.dotbridge.OPEN_DOT"
+        private const val PREVIEW = "com.rosan.ruto.dotbridge.PREVIEW."
+        fun previewIntent(context: Context, id: String) = dotIntent(context).setAction(PREVIEW + id)
         fun dotIntent(context: Context) = Intent(context, MainActivity::class.java)
             .setAction(OPEN_DOT)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -24,7 +28,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == OPEN_DOT) openDot.value = true
+        handleShortcut(intent)
+    }
+
+    private fun handleShortcut(intent: Intent) {
+        openDot.value = intent.action == OPEN_DOT
+        preview.value = DotShareController.preview.value?.takeIf {
+            intent.action == PREVIEW + it.id && it.current()
+        }?.id
     }
 
     override fun onResume() {
@@ -39,10 +50,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null && intent.action == OPEN_DOT) openDot.value = true
+        if (savedInstanceState == null) handleShortcut(intent)
         setContent {
             RutoTheme {
-                NavGraph(openDot.value) { openDot.value = false }
+                NavGraph(openDot.value, preview.value) {
+                    openDot.value = false
+                    preview.value = null
+                }
             }
         }
     }

@@ -2,13 +2,15 @@ package com.rosan.ruto.dot
 
 import android.content.Context
 import com.rosan.ruto.device.DeviceManager
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 internal object DotShareController {
@@ -20,10 +22,19 @@ internal object DotShareController {
         val stayOn: Boolean,
         val canInteract: Boolean
     ) {
-        val connected = MutableStateFlow(false)
+        var notice: Job? = null
         val mcp = DotMcpTunnel()
+        var expiry: Job? = null
     }
 
+    class Preview(val session: DotShareSession, val target: DotScreen) {
+        // A local UI reference only. Never pass a display ID or the socket credential in an intent.
+        val id = UUID.randomUUID().toString()
+        fun current() = active.value?.let { it.session === session && it.server.isActive && session.target === target } == true
+    }
+
+    private val mutablePreview = MutableStateFlow<Preview?>(null)
+    val preview = mutablePreview.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableActive = MutableStateFlow<Active?>(null)
     val active = mutableActive.asStateFlow()
@@ -33,22 +44,14 @@ internal object DotShareController {
         require(target != null || canCreate)
         if (mutableActive.value != null) return
         val app = context.applicationContext
-        val next = DotShareSession(device, app, target, canCreate, preset)
-        val noticePosted = AtomicBoolean(false)
+        lateinit var server: DotSnapshotServer
+        val next = DotShareSession(device, app, target, canCreate, preset) { server.isActive }
         val create = if (canCreate) DotSnapshotServer.Creator { next.create() } else null
         val release = if (canCreate) DotSnapshotServer.Creator { next.release() } else null
         val gesture = if (canInteract) DotSnapshotServer.Gesture { kind, x, y, ex, ey ->
             next.dispatchTapOrSwipe(kind, x, y, ex, ey)
         } else null
-        val server = DotSnapshotServer({ next.snapshot() }, create, release, {
-            scope.launch {
-                val now = mutableActive.value
-                if (now?.session === next && now.server.isActive && noticePosted.compareAndSet(false, true)) {
-                    now.connected.value = true
-                    DotConnectNotice.connected(app)
-                }
-            }
-        }, if (stayOn) 0 else 10, { next.snapshotMain() }, {
+        server = DotSnapshotServer({ next.snapshot() }, create, release, null, if (stayOn) 0 else 10, { next.snapshotMain() }, {
             scope.launch {
                 val now = mutableActive.value
                 if (now?.session === next && now.server.isActive) DotConnectNotice.mainConnected(app)
@@ -58,13 +61,23 @@ internal object DotShareController {
                 DotDisplayPreset.entries.firstOrNull { it.key == key }?.let(next::changePreset) == true
             } else null, { next.observe() })
         val entry = Active(app, next, server, canCreate, stayOn, canInteract)
-        DotShareRegistry.active = next
         mutableActive.value = entry
         DotConnectNotice.listening(app)
-        scope.launch {
-            while (mutableActive.value === entry && server.isActive) {
-                delay(350)
+        entry.notice = scope.launch {
+            combine(next.screen, next.lastRead) { screen, read -> screen to read }.collect { (screen, read) ->
+                if (mutableActive.value !== entry || !server.isActive || screen !== next.target) return@collect
+                if (mutablePreview.value?.target === screen) return@collect
+                val link = if (screen != null && read === screen) Preview(next, screen) else null
+                if (link == null && mutablePreview.value == null) return@collect
+                mutablePreview.value = link
+                DotConnectNotice.listening(app, link?.id)
             }
+        }
+        server.onClosed {
+            scope.launch { if (mutableActive.value === entry) stop() }
+        }
+        if (!stayOn) entry.expiry = scope.launch {
+            delay(server.remainingSeconds() * 1000L)
             if (mutableActive.value === entry) stop()
         }
     }
@@ -76,7 +89,9 @@ internal object DotShareController {
         entry.session.clearMcpFrame()
         return entry.mcp.start(
             id, key, { mutableActive.value === entry && entry.server.isActive },
-            { entry.session.snapshotForMcp() }, { entry.session.observeForMcp(entry.canInteract) },
+            entry.session::snapshotForMcp, { entry.session.observeForMcp(entry.canInteract, it) },
+            entry.session::clearMcpFrame, entry.session::nodesForMcp,
+            selectPreset = if (entry.canCreate && entry.canInteract) entry.session::presetForMcp else null,
             createDisplay = if (entry.canCreate) entry.session::create else null,
             releaseDisplay = if (entry.canCreate) entry.session::release else null,
             launchApp = if (entry.canInteract) entry.session::launchForMcp else null,
@@ -84,14 +99,7 @@ internal object DotShareController {
             sendGesture = if (entry.canInteract) entry.session::gestureForMcp else null,
             sendText = if (entry.canInteract) entry.session::textForMcp else null,
             navigate = if (entry.canInteract) entry.session::navigateForMcp else null
-        ) {
-            scope.launch {
-                if (mutableActive.value === entry && entry.server.isActive && !entry.connected.value) {
-                    entry.connected.value = true
-                    DotConnectNotice.connected(entry.context)
-                }
-            }
-        }
+        )
     }
 
     fun stopMcp() { mutableActive.value?.mcp?.stop() }
@@ -99,10 +107,12 @@ internal object DotShareController {
     fun stop() {
         val old = mutableActive.value ?: return
         mutableActive.value = null
-        DotShareRegistry.active = null
+        old.notice?.cancel()
+        mutablePreview.value = null
+        old.expiry?.cancel()
+        old.session.close()
         old.mcp.stop()
         old.server.close()
-        old.session.close()
         DotConnectNotice.clear(old.context)
     }
 }

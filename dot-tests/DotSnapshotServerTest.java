@@ -30,6 +30,15 @@ public class DotSnapshotServerTest {
             check(client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode() == 409, "no frame fallback");
         }
         check(!server.isActive(), "manual stop");
+        AtomicInteger closed = new AtomicInteger();
+        server.onClosed(closed::incrementAndGet);
+        check(closed.get() == 1, "late listener observes an already closed server");
+        try (var manual = new DotSnapshotServer(() -> frame, null, null, null, 0)) {
+            manual.onClosed(closed::incrementAndGet);
+            manual.close();
+            manual.close();
+            check(closed.get() == 2, "stop notifies the owner exactly once");
+        }
         var stoppedRequest = HttpRequest.newBuilder(uri)
                 .timeout(java.time.Duration.ofMillis(700))
                 .header("Authorization", "Bearer " + server.token()).GET().build();

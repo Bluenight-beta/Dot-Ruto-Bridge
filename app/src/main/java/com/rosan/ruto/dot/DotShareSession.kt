@@ -1,292 +1,361 @@
 package com.rosan.ruto.dot
 
-import com.rosan.ruto.R
-import android.graphics.Bitmap
 import android.app.KeyguardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.os.Binder
 import android.os.PowerManager
 import android.os.SystemClock
-import java.util.UUID
-import android.view.Display
 import android.util.Base64
-import org.json.JSONArray
-import org.json.JSONObject
+import android.view.Display
+import android.view.DisplayInfo
+import com.rosan.ruto.R
 import com.rosan.ruto.device.DeviceManager
+import com.rosan.ruto.service.IDisplayManager
 import java.io.ByteArrayOutputStream
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 
-internal data class DotScreen(val id: Int, val uniqueId: String, val name: String)
+internal class DotNodes(val json: String, val current: () -> Boolean)
+internal class DotPacket(val jpeg: ByteArray, val metadata: JSONObject, val current: () -> Boolean)
 
 internal class DotShareSession(
     private val device: DeviceManager,
     private val app: Context,
     selected: DotScreen?,
     private val canCreate: Boolean,
-    initialPreset: DotDisplayPreset = DotDisplayPreset.PORTRAIT_NATIVE
+    initialPreset: DotDisplayPreset = DotDisplayPreset.PORTRAIT_NATIVE,
+    shareActive: () -> Boolean
 ) {
+    private val state = DotShareState(selected, canCreate, shareActive, SystemClock::elapsedRealtime)
     private val mutablePreset = MutableStateFlow(initialPreset)
+    private val mutableAction = MutableStateFlow<String?>(null)
     val preset = mutablePreset.asStateFlow()
+    val lastAction = mutableAction.asStateFlow()
+    val screen = state.screen
+    val lastRead = state.lastRead.asStateFlow()
+    val target get() = state.target
+    private val appWindow = DotForeground()
 
-    @Synchronized fun changePreset(next: DotDisplayPreset): Boolean {
-        if (!canCreate || ended || next.pixels(app) == null) return false
+    // Synchronous adapters for the socket and tunnel workers. The UI never joins the queue.
+    private fun <T> command(allowed: () -> Boolean = { true }, block: suspend () -> T): T =
+        try {
+            runBlocking { state.submit(allowed, block) }
+        } catch (_: SecurityException) {
+            fail(DotReason.ANDROID_REJECTED)
+        }
+
+    private fun current() = target ?: fail(DotReason.NOT_READY)
+
+    private fun output(dm: IDisplayManager, display: DotScreen, seen: DotObservation? = null): DisplayInfo {
+        state.checkActive()
+        val info = if (display.id > 0 && dm.isDotShareDisplay(display.id)) dm.getDisplayInfo(display.id) else null
+        if (info == null || info.displayId != display.id || info.uniqueId != display.uniqueId) {
+            state.forget()
+            fail(DotReason.DISPLAY_CHANGED)
+        }
+        if (seen != null && (info.logicalWidth != seen.sourceWidth || info.logicalHeight != seen.sourceHeight)) {
+            state.invalidate()
+            fail(DotReason.DISPLAY_CHANGED)
+        }
+        state.checkActive()
+        return info
+    }
+
+    fun changePreset(next: DotDisplayPreset): Boolean = runCatching {
+        command { applyPreset(next) }
+    }.getOrDefault(false)
+
+    fun presetForMcp(token: String, next: DotDisplayPreset, allowed: () -> Boolean) = command(allowed) {
+        if (!canCreate || state.allocated !== current()) fail(DotReason.NOT_READY)
+        val seen = state.consume(token)
+        val dm = device.getDisplayManager()
+        output(dm, seen.screen, seen)
+        verifyForeground(seen.screen, seen.window)
+        if (!canInput(seen.screen)) fail(DotReason.LOCKED)
+        applyPreset(next)
+    }
+
+    private suspend fun applyPreset(next: DotDisplayPreset): Boolean {
+        if (!canCreate || next.pixels(app) == null) return false
         if (next == preset.value) return true
-        val owned = created
-        observed = null
-        remoteFrame = null
-        if (owned != null) {
-            val resized = runCatching {
-                runBlocking(Dispatchers.IO) {
-                    val dm = device.getDisplayManager()
-                    val fmt = next.resolve(app, dm.getDisplayInfo(Display.DEFAULT_DISPLAY))
-                        ?: return@runBlocking false
-                    dm.resizeDotDisplay(owned.id, owned.uniqueId, fmt.width, fmt.height, fmt.density)
-                }
-            }.getOrDefault(false)
-            if (!resized || ended) return false
+        state.invalidate()
+        state.allocated?.let { display ->
+            val dm = device.getDisplayManager()
+            val fmt = next.resolve(app, dm.getDisplayInfo(Display.DEFAULT_DISPLAY)) ?: return false
+            output(dm, display)
+            if (!dm.resizeDotDisplay(display.id, display.uniqueId, fmt.width, fmt.height, fmt.density)) return false
+            state.checkActive()
         }
         mutablePreset.value = next
-        mutableLastRead.value = null
         return true
     }
 
-    private val mutableTarget = MutableStateFlow(selected)
-    val screen = mutableTarget.asStateFlow()
-    private val mutableLastRead = MutableStateFlow<DotScreen?>(null)
-    val lastRead = mutableLastRead.asStateFlow()
-    val target: DotScreen? get() = mutableTarget.value
-    @Volatile private var ended = false
-    private var created: DotScreen? = null
-
-    companion object {
-        private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    }
-
-    @Synchronized fun create(): Boolean {
-        if (!canCreate || ended) return false
-        return runBlocking(Dispatchers.IO) {
-            val dm = device.getDisplayManager()
-            val existing = target
-            if (existing != null && runCatching {
-                dm.isDotShareDisplay(existing.id) && dm.getDisplayInfo(existing.id).uniqueId == existing.uniqueId
-            }.getOrDefault(false)) return@runBlocking true
-            mutableTarget.value = null
-            created = null
+    private suspend fun prepare(packageName: String?) {
+        val dm = device.getDisplayManager()
+        state.prepare(lease = {
+            appWindow.expect(null)
             val profile = preset.value.resolve(app, dm.getDisplayInfo(Display.DEFAULT_DISPLAY))
-                ?: return@runBlocking false
-            val id = dm.createDisplay(app.getString(R.string.dot_display_temporary), profile.width, profile.height, profile.density, null)
-            if (id <= 0) return@runBlocking false
-            try {
-                val info = dm.getDisplayInfo(id)
-                val uid = info.uniqueId?.takeIf { it.isNotBlank() }
-                if (uid == null || !dm.isDotShareDisplay(id)) {
-                    dm.release(id)
-                    return@runBlocking false
+                ?: fail(DotReason.NOT_READY)
+            object : DotLease {
+                private val owner = Binder()
+                override fun allocate(): DotScreen? {
+                    val info = dm.createDotDisplay(owner, app.getString(R.string.dot_display_temporary),
+                        profile.width, profile.height, profile.density) ?: return null
+                    return DotScreen(info.displayId, info.uniqueId.orEmpty(), info.name ?: "Dot")
                 }
-                DotScreen(id, uid, info.name ?: "Dot").also { created = it; mutableTarget.value = it }
-                true
-            } catch (_: Exception) {
-                dm.release(id)
-                false
+                override fun release() = dm.releaseDotDisplay(owner)
             }
-        }
+        }, present = { display ->
+            dm.isDotShareDisplay(display.id) && dm.getDisplayInfo(display.id).uniqueId == display.uniqueId
+        }, probe = { display ->
+            val info = output(dm, display)
+            dm.captureDotFrame(display.id, display.uniqueId, info.logicalWidth, info.logicalHeight, 1280)
+                ?.bitmap?.let { bitmap ->
+                    try {
+                        val after = output(dm, display)
+                        bitmap.width > 0 && bitmap.height > 0 && info.logicalWidth == after.logicalWidth &&
+                            info.logicalHeight == after.logicalHeight
+                    } finally { bitmap.recycle() }
+                } == true
+        }, launch = packageName?.let { pkg -> { display -> launch(display, pkg) } })
     }
 
-    suspend fun isCurrent(screen: DotScreen): Boolean = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        if (ended || target != screen) return@withContext false
-        runCatching {
-            val dm = device.getDisplayManager()
-            dm.isDotShareDisplay(screen.id) && dm.getDisplayInfo(screen.id).uniqueId == screen.uniqueId
+    fun create(allowed: () -> Boolean = { true }) = command(allowed) { prepare(null); true }
+
+    fun release(allowed: () -> Boolean = { true }) = command(allowed) {
+        state.release()
+        appWindow.expect(null)
+        true
+    }
+
+    fun releaseFromScreenManager(id: Int, uniqueId: String?): Boolean? {
+        val display = target ?: return null
+        if (!canCreate || display.id != id || display.uniqueId != uniqueId) return null
+        return runCatching {
+            command {
+                if (target !== display) return@command false
+                state.release()
+                appWindow.expect(null)
+                true
+            }
         }.getOrDefault(false)
     }
 
-    private data class Observed(val screen: DotScreen, val width: Int, val height: Int,
-                                val sourceWidth: Int, val sourceHeight: Int)
-    @Volatile private var observed: Observed? = null
-    private data class RemoteFrame(val token: String, val validUntil: Long, val observation: Observed)
-    private var remoteFrame: RemoteFrame? = null
+    fun close() = state.close()
+    fun clearMcpFrame() = state.disconnected()
 
-    @Synchronized fun clearMcpFrame() { remoteFrame = null }
-
-    @Synchronized fun launchForMcp(packageName: String): Boolean = runBlocking(Dispatchers.IO) {
-        remoteFrame = null
-        val display = target ?: return@runBlocking false
-        if (!isCurrent(display)) return@runBlocking false
+    private suspend fun launch(display: DotScreen, packageName: String) {
+        state.invalidate()
         val manager = device.getActivityManager()
-        if (ended || target != display) return@runBlocking false
-        manager.startDotApp(packageName, display.id, display.uniqueId)
+        output(device.getDisplayManager(), display)
+        if (!manager.startDotApp(packageName, display.id, display.uniqueId)) fail(DotReason.ANDROID_REJECTED)
+        // Android accepted a launch request. Only a later secondary window can verify the package.
+        appWindow.expect(packageName)
     }
 
-    /** One explicit task: prepare this share's temporary display and launch one selected package. */
-    @Synchronized fun prepareAppForMcp(packageName: String, stillAllowed: () -> Boolean): Boolean {
-        if (!canCreate || ended || !stillAllowed()) return false
-        val existing = target
-        if (!create()) return false
-        val createdForThisTask = existing == null
-        if (stillAllowed() && runCatching { launchForMcp(packageName) }.getOrDefault(false)) return true
-        if (createdForThisTask) release()
-        return false
+    fun launchForMcp(packageName: String, allowed: () -> Boolean) = command(allowed) {
+        launch(current(), packageName)
+        true
     }
 
-    @Synchronized fun gestureForMcp(token: String, verb: String, x: Int, y: Int, ex: Int, ey: Int, stillAllowed: () -> Boolean): Boolean {
-        val frame = remoteFrame ?: return false
-        if (token != frame.token || SystemClock.elapsedRealtime() > frame.validUntil) return false
-        remoteFrame = null
-        val local = observed
-        observed = frame.observation
-        // A remote action invalidates previous local observations as well.
-        return if (ended) { observed = local; false } else dispatchTapOrSwipe(verb, x, y, ex, ey, stillAllowed)
-    }
-    @Synchronized private fun consumeMcpTarget(token: String, stillAllowed: () -> Boolean): DotScreen? {
-        val frame = remoteFrame ?: return null
-        if (token != frame.token || SystemClock.elapsedRealtime() > frame.validUntil || !stillAllowed()) return null
-        remoteFrame = null
-        observed = null
-        return frame.observation.screen
+    fun prepareAppForMcp(packageName: String, allowed: () -> Boolean) = command(allowed) {
+        prepare(packageName)
+        true
     }
 
-    private fun canInput(screen: DotScreen, stillAllowed: () -> Boolean) =
-        !ended && target == screen && stillAllowed() &&
-            app.getSystemService(PowerManager::class.java).isInteractive &&
-            !app.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+    private fun foreground(display: DotScreen) =
+        runCatching { DotAccessibilityService.active?.foreground(display.id) }.getOrNull()
 
-    fun textForMcp(token: String, kind: String, text: String, stillAllowed: () -> Boolean): Boolean {
-        val screen = consumeMcpTarget(token, stillAllowed) ?: return false
-        return runBlocking(Dispatchers.IO) {
-            if (!isCurrent(screen)) return@runBlocking false
-            device.getInputMethodManager().textOnDisplay(screen.id, kind, text) { canInput(screen, stillAllowed) }
+    private fun verifyForeground(display: DotScreen, expected: DotWindow?) {
+        try {
+            appWindow.verify(expected, foreground(display))
+        } catch (e: DotFailure) {
+            state.invalidate()
+            throw e
         }
     }
 
-    fun navigateForMcp(token: String, kind: String, stillAllowed: () -> Boolean): Boolean {
-        val screen = consumeMcpTarget(token, stillAllowed) ?: return false
-        return runBlocking(Dispatchers.IO) {
-            if (!isCurrent(screen)) return@runBlocking false
-            device.getInputManager().dotNavigate(screen.id, kind) { canInput(screen, stillAllowed) }
-        }
-    }
+    private fun canInput(display: DotScreen) = state.active() && target == display &&
+        app.getSystemService(PowerManager::class.java)?.isInteractive == true &&
+        app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
 
-    private val mutableAction = MutableStateFlow<String?>(null)
-    val lastAction = mutableAction.asStateFlow()
-
-    @Synchronized fun dispatchTapOrSwipe(verb: String, x: Int, y: Int, endX: Int, endY: Int, stillAllowed: () -> Boolean = { true }): Boolean =
-        runBlocking(Dispatchers.IO) {
-            val seen = observed ?: return@runBlocking false
-            observed = null
-            val screen = seen.screen
-            if (screen.id <= 0 || ended || target != screen || !isCurrent(screen)) return@runBlocking false
-            if (x !in 0 until seen.width || y !in 0 until seen.height ||
-                endX !in 0 until seen.width || endY !in 0 until seen.height) return@runBlocking false
-            val dm = device.getDisplayManager()
-            fun sameOutput(): Boolean = canInput(screen, stillAllowed) && runCatching {
-                val info = dm.getDisplayInfo(screen.id)
-                dm.isDotShareDisplay(screen.id) && info.uniqueId == screen.uniqueId &&
-                    info.logicalWidth == seen.sourceWidth && info.logicalHeight == seen.sourceHeight
-            }.getOrDefault(false)
-            val ok = runCatching {
-                val sx = seen.sourceWidth.toDouble() / seen.width
-                val sy = seen.sourceHeight.toDouble() / seen.height
-                device.getInputManager().dotGesture(screen.id, verb, (x * sx).toInt(), (y * sy).toInt(),
-                    (endX * sx).toInt(), (endY * sy).toInt(), ::sameOutput)
-            }.getOrDefault(false)
-            val label = if (verb == "swipe") app.getString(R.string.ruto_swipe_coords, x, y, endX, endY) else app.getString(R.string.ruto_tap_coords, x, y)
-            mutableAction.value = app.getString(R.string.ruto_input_result, screen.name, label, app.getString(if (ok) R.string.ruto_input_accepted else R.string.ruto_input_failed))
-            ok
-        }
-
-    @Synchronized fun nodes(): ByteArray? = runBlocking(Dispatchers.IO) {
-        observed = null
-        val screen = target ?: return@runBlocking null
-        if (!isCurrent(screen)) return@runBlocking null
-        val info = device.getDisplayManager().getDisplayInfo(screen.id)
-        val bytes = DotAccessibilityService.active
-            ?.read(screen.id, info.logicalWidth, info.logicalHeight) ?: return@runBlocking null
-        if (!isCurrent(screen)) return@runBlocking null
-        observed = Observed(screen, info.logicalWidth, info.logicalHeight, info.logicalWidth, info.logicalHeight)
-        mutableLastRead.value = screen
-        bytes
-    }
-
-    // Sample semantic structure on both sides of the frame. Stable samples are useful,
-    // but not a guarantee of atomicity (pixels can still animate inside the same window).
-    // A remote read shares the same observation logic without altering the local gesture gate.
-    @Synchronized fun observeForMcp(allowControl: Boolean): ByteArray? {
-        val localGestureObservation = observed
-        remoteFrame = null
-        return try {
-            val packet = observe() ?: return null
-            if (!allowControl) return packet
-            val frame = observed ?: return null
-            val token = UUID.randomUUID().toString()
-            remoteFrame = RemoteFrame(token, SystemClock.elapsedRealtime() + 30_000L, frame)
-            JSONObject(String(packet, Charsets.UTF_8))
-                .put("frame_id", token).put("frame_expires_in_seconds", 30)
-                .toString().toByteArray(Charsets.UTF_8)
-        } finally { observed = localGestureObservation }
-    }
-
-    @Synchronized fun snapshotForMcp(): ByteArray? {
-        val localGestureObservation = observed
-        return try { snapshot() } finally { observed = localGestureObservation }
-    }
-
-    @Synchronized fun observe(): ByteArray? = runBlocking(Dispatchers.IO) {
-        observed = null
-        val screen = target ?: return@runBlocking null
-        if (!isCurrent(screen)) return@runBlocking null
+    private suspend fun input(seen: DotObservation, action: suspend (() -> Boolean) -> Boolean) {
+        val display = seen.screen
         val dm = device.getDisplayManager()
-        val info = dm.getDisplayInfo(screen.id)
-        val service = DotAccessibilityService.active
-        fun readNodes() = runCatching {
-            service?.takeIf { it === DotAccessibilityService.active }
-                ?.read(screen.id, info.logicalWidth, info.logicalHeight)
-        }.getOrNull()
-        val before = readNodes()
-        val jpeg = capture(observe = true) ?: return@runBlocking null
-        val image = observed ?: return@runBlocking null
-        val after = if (service != null) readNodes() else null
-        if (image.screen != screen || !isCurrent(screen) || image.sourceWidth != info.logicalWidth ||
-            image.sourceHeight != info.logicalHeight) {
-            observed = null
-            return@runBlocking null
+        fun valid(): Boolean {
+            output(dm, display, seen)
+            verifyForeground(display, seen.window)
+            state.checkActive()
+            if (!canInput(display)) fail(DotReason.LOCKED)
+            return true
         }
-        val stable = before != null && after != null && before.contentEquals(after)
-        val nodes = JSONArray()
-        if (stable) {
-            val raw = JSONObject(String(after!!, Charsets.UTF_8)).getJSONArray("nodes")
-            for (i in 0 until raw.length()) {
+        valid()
+        if (!action(::valid)) {
+            state.checkActive()
+            fail(DotReason.ANDROID_REJECTED)
+        }
+    }
+
+    fun textForMcp(token: String, kind: String, text: String, allowed: () -> Boolean) = command(allowed) {
+        val seen = state.consume(token)
+        input(seen) { valid ->
+            device.getInputMethodManager().textOnDisplay(seen.screen.id, kind, text, valid) { canInput(seen.screen) }
+        }
+        true
+    }
+
+    fun navigateForMcp(token: String, kind: String, allowed: () -> Boolean) = command(allowed) {
+        val seen = state.consume(token)
+        input(seen) { valid -> device.getInputManager().dotNavigate(seen.screen.id, kind, valid) }
+        appWindow.expect(null)
+        true
+    }
+
+    fun gestureForMcp(token: String, verb: String, x: Int, y: Int, ex: Int, ey: Int, allowed: () -> Boolean) =
+        command(allowed) { gesture(state.consume(token), verb, x, y, ex, ey) }
+
+    fun dispatchTapOrSwipe(verb: String, x: Int, y: Int, ex: Int, ey: Int) =
+        command { gesture(state.consume(null), verb, x, y, ex, ey) }
+
+    private suspend fun gesture(seen: DotObservation, verb: String, x: Int, y: Int, endX: Int, endY: Int): Boolean {
+        seen.checkBounds(x, y, endX, endY)
+        val sx = seen.sourceWidth.toDouble() / seen.width
+        val sy = seen.sourceHeight.toDouble() / seen.height
+        var ok = false
+        try {
+            input(seen) { valid ->
+                device.getInputManager().dotGesture(seen.screen.id, verb, (x * sx).toInt(), (y * sy).toInt(),
+                    (endX * sx).toInt(), (endY * sy).toInt(), valid)
+            }
+            ok = true
+            return true
+        } finally {
+            val label = if (verb == "swipe") app.getString(R.string.ruto_swipe_coords, x, y, endX, endY)
+                else app.getString(R.string.ruto_tap_coords, x, y)
+            mutableAction.value = app.getString(R.string.ruto_input_result, seen.screen.name, label,
+                app.getString(if (ok) R.string.ruto_input_accepted else R.string.ruto_input_failed))
+        }
+    }
+
+    fun nodes(): ByteArray? = command { readNodes(remote = false)?.json?.toByteArray(Charsets.UTF_8) }
+
+    fun nodesForMcp(allowed: () -> Boolean): DotNodes = command(allowed) {
+        readNodes(remote = true) ?: fail(DotReason.NO_NODES)
+    }
+
+    private suspend fun readNodes(remote: Boolean): DotNodes? {
+        if (remote) state.clearRemote()
+        val display = current()
+        val dm = device.getDisplayManager()
+        val info = output(dm, display)
+        val window = foreground(display) ?: return null
+        val data = DotAccessibilityService.active?.read(display.id, info.logicalWidth, info.logicalHeight, window)
+            ?: return null
+        val seen = DotObservation(display, info.logicalWidth, info.logicalHeight, info.logicalWidth, info.logicalHeight, window)
+        output(dm, display, seen)
+        verifyForeground(display, window)
+        state.record(seen, remoteRead = remote, control = false)
+        return DotNodes(data.toString(), state.deliveryCheck())
+    }
+
+    private suspend fun capture(full: Boolean, combined: Boolean, remote: Boolean, control: Boolean): DotPacket {
+        if (remote) state.clearRemote()
+        val display = current()
+        val dm = device.getDisplayManager()
+        val info = output(dm, display)
+        val window = foreground(display)
+        val service = DotAccessibilityService.active
+        state.checkActive()
+        val bitmap = dm.captureDotFrame(display.id, display.uniqueId, info.logicalWidth, info.logicalHeight,
+            if (full) 0 else 1280)?.bitmap ?: run {
+            state.invalidate()
+            val after = output(dm, display)
+            if (after.logicalWidth != info.logicalWidth || after.logicalHeight != info.logicalHeight)
+                fail(DotReason.DISPLAY_CHANGED)
+            fail(DotReason.NOT_READY)
+        }
+        val seen = DotObservation(display, bitmap.width, bitmap.height, info.logicalWidth, info.logicalHeight, window)
+        val jpeg = try {
+            state.checkActive()
+            val buffer = ByteArrayOutputStream()
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, if (full) 87 else 72, buffer)) fail(DotReason.NOT_READY)
+            buffer.toByteArray()
+        } finally { bitmap.recycle() }
+        state.checkActive()
+        // One bounded tree walk, bracketed by window identity checks. No claim of pixel atomicity.
+        val raw = if (combined && window != null) runCatching {
+            service?.read(display.id, info.logicalWidth, info.logicalHeight, window)?.getJSONArray("nodes")
+        }.getOrNull() else null
+        output(dm, display, seen)
+        verifyForeground(display, window)
+        val metadata = JSONObject()
+        if (combined) {
+            val nodes = JSONArray()
+            if (raw != null) for (i in 0 until raw.length()) {
                 val node = raw.getJSONObject(i)
                 val b = node.getJSONArray("box")
                 val px = DotBoxProjection.toImage(b.getInt(0), b.getInt(1), b.getInt(2), b.getInt(3),
-                    image.sourceWidth, image.sourceHeight, image.width, image.height) ?: continue
-                node.put("image_box", JSONArray(px.toList()))
-                nodes.put(node)
+                    seen.sourceWidth, seen.sourceHeight, seen.width, seen.height) ?: continue
+                nodes.put(node.put("image_box", JSONArray(px.toList())))
             }
+            metadata.put("display", display.id)
+                .put("image_width", seen.width).put("image_height", seen.height)
+                .put("source_width", seen.sourceWidth).put("source_height", seen.sourceHeight)
+                .put("nodes_status", when {
+                    raw != null -> "single_sample"
+                    service == null -> "service_unavailable"
+                    else -> "no_nodes"
+                }).put("nodes", nodes)
         }
-        mutableLastRead.value = screen
-        JSONObject().put("display", screen.id)
-            .put("image_width", image.width).put("image_height", image.height)
-            .put("source_width", image.sourceWidth).put("source_height", image.sourceHeight)
-            .put("nodes_status", when {
-                stable -> "stable_samples"
-                before == null && after == null && service == null -> "service_unavailable"
-                before == null && after == null -> "no_nodes"
-                else -> "changed_during_capture"
-            })
-            .put("nodes", nodes)
-            .put("jpeg_base64", Base64.encodeToString(jpeg, Base64.NO_WRAP))
+        state.record(seen, remote, control)?.let {
+            metadata.put("frame_id", it).put("frame_expires_in_seconds", 30)
+        }
+        return DotPacket(jpeg, metadata, state.deliveryCheck())
+    }
+
+    fun observeForMcp(allowControl: Boolean, allowed: () -> Boolean): DotPacket =
+        command(allowed) { capture(full = false, combined = true, remote = true, control = allowControl) }
+
+    fun snapshotForMcp(full: Boolean, allowed: () -> Boolean): DotPacket =
+        command(allowed) { capture(full, combined = false, remote = true, control = false) }
+
+    fun observe(): ByteArray = command {
+        val packet = capture(full = false, combined = true, remote = false, control = false)
+        packet.metadata.put("jpeg_base64", Base64.encodeToString(packet.jpeg, Base64.NO_WRAP))
             .toString().toByteArray(Charsets.UTF_8)
+    }
+
+    fun snapshot(full: Boolean = false): ByteArray = command {
+        capture(full, combined = false, remote = false, control = false).jpeg
+    }
+
+    // Only while the owner is viewing the foreground preview. No JPEG or input authorization.
+    suspend fun preview(expected: DotScreen): Bitmap? = try {
+        val viewer = currentCoroutineContext()
+        state.submit({ viewer.isActive }) {
+            if (target !== expected) return@submit null
+            val dm = device.getDisplayManager()
+            val info = output(dm, expected)
+            dm.captureDotFrame(expected.id, expected.uniqueId, info.logicalWidth, info.logicalHeight, 640)?.bitmap
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     fun snapshotMain(): ByteArray? = runBlocking(Dispatchers.IO) {
         val power = app.getSystemService(PowerManager::class.java) ?: return@runBlocking null
         val keyguard = app.getSystemService(KeyguardManager::class.java) ?: return@runBlocking null
-        fun canRead() = !ended && power.isInteractive && !keyguard.isKeyguardLocked
+        fun canRead() = state.open() && power.isInteractive && !keyguard.isKeyguardLocked
         if (!canRead()) return@runBlocking null
         val dm = device.getDisplayManager()
         val mainId = Display.DEFAULT_DISPLAY
@@ -300,81 +369,6 @@ internal class DotShareSession(
             }
         } finally {
             bitmap.recycle()
-        }
-    }
-
-    @Synchronized fun snapshot(full: Boolean = false): ByteArray? = runBlocking(Dispatchers.IO) {
-        val expected = target ?: return@runBlocking null
-        observed = null
-        val frame = capture(observe = true, full = full) ?: return@runBlocking null
-        if (ended || target != expected) return@runBlocking null
-        mutableLastRead.value = expected
-        frame
-    }
-
-    suspend fun capture(observe: Boolean = false, full: Boolean = false): ByteArray? = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        val screen = target ?: return@withContext null
-        if (ended) return@withContext null
-        val bitmap = device.getDisplayManager().captureDotDisplay(screen.id, screen.uniqueId)?.bitmap
-            ?: return@withContext null
-        var image = bitmap
-        try {
-            val longEdge = maxOf(bitmap.width, bitmap.height)
-            if (!full && longEdge > 1280) {
-                val scale = 1280.0 / longEdge
-                image = Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
-                    (bitmap.height * scale).toInt().coerceAtLeast(1), true)
-            }
-            ByteArrayOutputStream().use { buffer ->
-                if (!ended && image.compress(Bitmap.CompressFormat.JPEG, if (full) 87 else 72, buffer) &&
-                    target == screen && !ended) {
-                    if (observe) observed = Observed(screen, image.width, image.height, bitmap.width, bitmap.height)
-                    buffer.toByteArray()
-                } else null
-            }
-        } finally {
-            if (image !== bitmap) image.recycle()
-            bitmap.recycle()
-        }
-    }
-
-    @Synchronized fun release(): Boolean {
-        if (!canCreate || ended) return false
-        remoteFrame = null
-        val owned = created ?: return true
-        val ok = releaseIfOwned(owned)
-        if (ok) {
-            created = null
-            mutableTarget.value = null
-            mutableLastRead.value = null
-        }
-        return ok
-    }
-
-    @Synchronized fun releaseFromScreenManager(id: Int, uniqueId: String?): Boolean? {
-        val owned = created ?: return null
-        if (owned.id != id || owned.uniqueId != uniqueId) return null
-        return release()
-    }
-
-    private fun releaseIfOwned(owned: DotScreen): Boolean = runCatching {
-        runBlocking(Dispatchers.IO) {
-            val dm = device.getDisplayManager()
-            if (dm.isDotShareDisplay(owned.id) && dm.getDisplayInfo(owned.id).uniqueId == owned.uniqueId)
-                dm.release(owned.id)
-        }
-        true
-    }.getOrDefault(false)
-
-    fun close() {
-        ended = true
-        cleanup.launch {
-            val owned = synchronized(this@DotShareSession) {
-                mutableTarget.value = null
-                remoteFrame = null
-                created.also { created = null }
-            }
-            if (owned != null) releaseIfOwned(owned)
         }
     }
 }

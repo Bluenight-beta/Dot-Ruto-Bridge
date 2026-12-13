@@ -12,6 +12,7 @@ import android.media.ImageReader
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.IBinder
 import android.view.PixelCopy
 import android.view.Display
 import android.view.DisplayAddress
@@ -37,7 +38,9 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
 
     protected val displayMap = ConcurrentHashMap<Int, VirtualDisplay>()
 
-    private val shareableDisplays = ConcurrentHashMap.newKeySet<Int>()
+    private val shareableDisplays = ConcurrentHashMap<Int, VirtualDisplay>()
+    private val temporary = ConcurrentHashMap<IBinder, VirtualDisplay>()
+    private val deaths = ConcurrentHashMap<IBinder, IBinder.DeathRecipient>()
 
     val global: DisplayManagerGlobal
         get() = DisplayManagerGlobal.getInstance()
@@ -55,6 +58,7 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
         surface ?: createNewSurface(width, height)
 
     override fun onDestroy() {
+        temporary.keys.forEach { releaseDotDisplay(it) }
         shareableDisplays.clear()
         for (display in displayMap.values) {
             try {
@@ -62,6 +66,8 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
             } catch (_: Throwable) {
             }
         }
+        imageReaders.forEach { it.close() }
+        imageReaders.clear()
     }
 
     override fun getDisplayIds(): IntArray = global.displayIds
@@ -91,14 +97,71 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
         density: Int,
         surface: Surface?
     ): Int {
-        val flags = 0
-        val requireSurface = requireSurface(width, height, surface)
-        val display =
-            manager.createVirtualDisplay(name, width, height, density, requireSurface, flags)
-        val displayId = display.display.displayId
-        displayMap[displayId] = display
-        shareableDisplays.add(displayId)
-        return displayId
+        return newDisplay(name, width, height, density, surface).display.displayId
+    }
+
+    private fun newDisplay(name: String, width: Int, height: Int, density: Int, surface: Surface?): VirtualDisplay {
+        val output = requireSurface(width, height, surface)
+        val display = try {
+            checkNotNull(manager.createVirtualDisplay(name, width, height, density, output, 0))
+        } catch (e: Exception) {
+            if (surface == null) releaseSurface(output)
+            throw e
+        }
+        val id = display.display.displayId
+        displayMap[id] = display
+        shareableDisplays[id] = display
+        return display
+    }
+
+    override fun createDotDisplay(owner: IBinder, name: String, width: Int, height: Int, density: Int): DisplayInfo? {
+        if (temporary.containsKey(owner)) return null
+        val display = newDisplay(name, width, height, density, null)
+        if (temporary.putIfAbsent(owner, display) != null) {
+            dispose(display)
+            return null
+        }
+        var published = false
+        try {
+            val death = IBinder.DeathRecipient { releaseDotDisplay(owner) }
+            deaths[owner] = death
+            owner.linkToDeath(death, 0)
+            val id = display.display.displayId
+            // Display registration and the first buffer can arrive independently.
+            for (wait in longArrayOf(0, 25, 50, 100)) {
+                if (wait > 0) Thread.sleep(wait)
+                if (displayMap[id] !== display || temporary[owner] !== display) return null
+                val info = global.getDisplayInfo(id) ?: continue
+                if (info.displayId == id && !info.uniqueId.isNullOrBlank() && isDotShareDisplay(id)) {
+                    published = true
+                    return info
+                }
+            }
+            return null
+        } catch (_: LinkageError) {
+            // Only exceptions supported by Binder can be delivered back to the caller.
+            throw UnsupportedOperationException("Secondary display identity unavailable")
+        } finally {
+            if (!published) releaseDotDisplay(owner)
+        }
+    }
+
+    override fun releaseDotDisplay(owner: IBinder): Boolean {
+        val display = temporary[owner] ?: return true
+        // A failed release retains the handle so the caller can retry cleanup.
+        if (runCatching { dispose(display) }.isFailure) return false
+        temporary.remove(owner, display)
+        deaths.remove(owner)?.let { runCatching { owner.unlinkToDeath(it, 0) } }
+        return true
+    }
+
+    private fun dispose(display: VirtualDisplay) {
+        val id = display.display.displayId
+        val surface = display.surface
+        display.release()
+        displayMap.remove(id, display)
+        shareableDisplays.remove(id, display)
+        if (surface != null) releaseSurface(surface)
     }
 
     override fun isMyDisplay(displayId: Int): Boolean {
@@ -110,23 +173,35 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
     }
 
     override fun isDotShareDisplay(displayId: Int): Boolean =
-        displayId > 0 && shareableDisplays.contains(displayId) &&
-            displayMap[displayId]?.display?.isValid == true
+        displayId > 0 && displayMap[displayId]?.let {
+            shareableDisplays[displayId] === it && it.display.isValid
+        } == true
 
     override fun captureDotDisplay(displayId: Int, expectedUniqueId: String): BitmapWrapper? {
         if (!isDotShareDisplay(displayId) || expectedUniqueId.isBlank()) return null
+        val info = global.getDisplayInfo(displayId) ?: return null
+        return captureDotFrame(displayId, expectedUniqueId, info.logicalWidth, info.logicalHeight, 0)
+    }
+
+    override fun captureDotFrame(displayId: Int, expectedUniqueId: String, sourceWidth: Int,
+                                 sourceHeight: Int, maxEdge: Int): BitmapWrapper? {
+        if (displayId <= 0 || expectedUniqueId.isBlank() || sourceWidth <= 0 || sourceHeight <= 0 ||
+            sourceWidth.toLong() * sourceHeight > 8_000_000L || maxEdge !in setOf(0, 640, 1280)) return null
         val display = displayMap[displayId] ?: return null
-        val target = display.display
-        if (!target.isValid || getDisplayInfo(displayId).uniqueId != expectedUniqueId) return null
         val surface = display.surface?.takeIf { it.isValid } ?: return null
-        val info = getDisplayInfo(displayId)
-        val width = info.logicalWidth
-        val height = info.logicalHeight
-        if (width <= 0 || height <= 0 || width.toLong() * height > 8_000_000L) return null
-        val bitmap = copyDotSurface(surface, width, height) ?: return null
-        if (!isDotShareDisplay(displayId) || displayMap[displayId] !== display || !target.isValid || !surface.isValid ||
-            getDisplayInfo(displayId).uniqueId != expectedUniqueId || display.surface != surface
-        ) {
+        fun matches(): Boolean {
+            val info = global.getDisplayInfo(displayId) ?: return false
+            return isDotShareDisplay(displayId) && displayMap[displayId] === display &&
+                surface.isValid && display.surface == surface && info.uniqueId == expectedUniqueId &&
+                info.logicalWidth == sourceWidth && info.logicalHeight == sourceHeight
+        }
+        if (!matches()) return null
+        // PixelCopy scales into the destination. Only those pixels cross Binder.
+        val edge = maxOf(sourceWidth, sourceHeight)
+        val scale = if (maxEdge in 1 until edge) maxEdge.toDouble() / edge else 1.0
+        val bitmap = copyDotSurface(surface, (sourceWidth * scale).toInt().coerceAtLeast(1),
+            (sourceHeight * scale).toInt().coerceAtLeast(1)) ?: return null
+        if (!matches()) {
             bitmap.recycle()
             return null
         }
@@ -239,26 +314,25 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
             val width = display.display.width
             val height = display.display.height
 
-            releaseSurface(display.surface)
-
-            val requireSurface = requireSurface(width, height, surface)
-            display.surface = requireSurface
+            val old = display.surface
+            val next = requireSurface(width, height, surface)
+            try {
+                display.surface = next
+            } catch (e: Exception) {
+                if (surface == null) releaseSurface(next)
+                throw e
+            }
+            if (old != null && old != next) releaseSurface(old)
             return@computeIfPresent display
         }
     }
 
     override fun release(displayId: Int) {
-        shareableDisplays.remove(displayId)
-        displayMap.computeIfPresent(displayId) { _, display ->
-            releaseSurface(display.surface)
-            display.release()
-            return@computeIfPresent null
-        }
+        displayMap[displayId]?.let(::dispose)
     }
 
     private fun releaseSurface(surface: Surface) {
-        imageReaders.removeIf {
-            it.surface == surface
-        }
+        val reader = imageReaders.firstOrNull { it.surface == surface } ?: return
+        if (imageReaders.remove(reader)) reader.close()
     }
 }

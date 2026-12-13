@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dot_launcher_short">Dot</string>
-    <string name="dot_launcher_long">Dot 連線與授權</string>
+    <string name="dot_launcher_long">Dot connection and permissions</string>
     <color name="dot_shortcut_background">#CBE1FF</color>
     <color name="ruto_bridge_icon_background">#FFE4D9</color>
 </resources>

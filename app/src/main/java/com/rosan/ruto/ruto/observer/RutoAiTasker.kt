@@ -2,7 +2,6 @@ package com.rosan.ruto.ruto.observer
 
 import com.rosan.ruto.R
 import android.content.Context
-import android.util.Log
 import com.rosan.installer.ext.util.toast
 import com.rosan.ruto.data.AppDatabase
 import com.rosan.ruto.data.model.ConversationModel

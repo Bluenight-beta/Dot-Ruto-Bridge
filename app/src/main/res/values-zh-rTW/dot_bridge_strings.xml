@@ -25,7 +25,6 @@
   <string name="dot_bridge_023">"需要 Bearer 驗證；分享文字不包含 Token。"</string>
   <string name="dot_bridge_024">"Dot 本機除錯資訊"</string>
   <string name="dot_bridge_025">"分享 Dot 本機除錯資訊"</string>
-  <string name="dot_bridge_026">"分享連線資訊"</string>
   <string name="dot_bridge_027">"返回"</string>
   <string name="dot_bridge_028">"目前連線"</string>
   <string name="dot_bridge_029">"%1$s 使用中"</string>
@@ -35,7 +34,6 @@
   <string name="dot_bridge_033">"電腦偵錯使用獨立權限，不受分享開關控制。"</string>
   <string name="dot_bridge_034">"副螢幕分享"</string>
   <string name="dot_bridge_035">"本次分享允許 Dot 建立或關閉一塊臨時副螢幕。"</string>
-  <string name="dot_bridge_036">"已讀取：%1$s"</string>
   <string name="dot_bridge_037">"持續允許 · 直到手動關閉"</string>
   <string name="dot_bridge_038">"分享中 · 剩餘 %1$d:%2$02d"</string>
   <string name="dot_bridge_039">"開始分享"</string>
@@ -54,14 +52,8 @@
   <string name="dot_bridge_052">"已複製本次分享的 Token"</string>
   <string name="dot_bridge_053">"複製 Token"</string>
   <string name="dot_bridge_054">"同一次分享使用同一個 Token；停止後重新分享才會更換。"</string>
-  <string name="dot_bridge_055">"通知"</string>
   <string name="dot_bridge_056">"通知設定"</string>
-  <string name="dot_bridge_057">"收起進階選項"</string>
-  <string name="dot_bridge_058">"進階選項"</string>
   <string name="dot_bridge_059">"OpenAI MCP 隧道"</string>
-  <string name="dot_bridge_060">"本機橋接：%1$s"</string>
-  <string name="dot_bridge_061">"已開啟"</string>
-  <string name="dot_bridge_062">"未分享"</string>
   <string name="dot_bridge_063">"連線範圍：僅限副螢幕"</string>
   <string name="dot_bridge_064">"未連線。有已存設定時會隨分享啟動，最多 10 分鐘。"</string>
   <string name="dot_bridge_065">"正在連線…"</string>
@@ -88,14 +80,12 @@
   <string name="dot_bridge_086">"無法加密儲存；本次設定未套用。"</string>
   <string name="dot_bridge_087">"完成"</string>
   <string name="dot_bridge_088">"分享設定"</string>
-  <string name="dot_bridge_089">"持續分享"</string>
   <string name="dot_bridge_090">"允許管理臨時副螢幕"</string>
   <string name="dot_bridge_091">"只讀指定副螢幕"</string>
   <string name="dot_bridge_092">"允許操作"</string>
   <string name="dot_bridge_093">"不允許點按"</string>
   <string name="dot_bridge_094">"系統授權：%1$s"</string>
   <string name="dot_bridge_095">"連線時效"</string>
-  <string name="dot_bridge_096">"暫時允許 · 10 分鐘"</string>
   <string name="dot_bridge_097">"到時自動關閉連線。"</string>
   <string name="dot_bridge_098">"不設倒數；關頁不影響。App 被系統關閉或手機重啟後不會自動重開。"</string>
   <string name="dot_bridge_099">"副螢幕權限"</string>

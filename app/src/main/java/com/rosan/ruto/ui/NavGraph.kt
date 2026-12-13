@@ -20,6 +20,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.rosan.ruto.dot.DotShareController
 import com.rosan.ruto.ui.compose.ConversationListScreen
 import com.rosan.ruto.ui.compose.ConversationScreen
 import com.rosan.ruto.ui.compose.DotBridgeScreen
@@ -31,7 +32,7 @@ import com.rosan.ruto.ui.compose.ScreenListScreen
 import com.rosan.ruto.ui.compose.SplashScreen
 
 @Composable
-fun NavGraph(openDot: Boolean = false, consumeDotRequest: () -> Unit = {}) {
+fun NavGraph(openDot: Boolean = false, previewId: String? = null, consumeDotRequest: () -> Unit = {}) {
     val navController = rememberNavController()
     val insets = WindowInsets.safeContent
 
@@ -68,6 +69,12 @@ fun NavGraph(openDot: Boolean = false, consumeDotRequest: () -> Unit = {}) {
             val conversationId = backStackEntry.arguments?.getLong("conversationId") ?: 0
             ConversationScreen(navController, insets, conversationId)
         }
+        composable("${Destinations.MULTI_TASK_PREVIEW}/shared/{id}") { entry ->
+            val id = entry.arguments?.getString("id").orEmpty()
+            MultiTaskPreviewScreen(navController, emptyList(), previewId = id) {
+                if (navController.currentBackStackEntry === entry) navController.popBackStack()
+            }
+        }
         composable(
             route = "${Destinations.MULTI_TASK_PREVIEW}/{displayIds}",
             arguments = listOf(
@@ -81,8 +88,14 @@ fun NavGraph(openDot: Boolean = false, consumeDotRequest: () -> Unit = {}) {
     }
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val route = navBackStackEntry?.destination?.route
-    LaunchedEffect(openDot, route) {
-        if (openDot && route != null && route != Destinations.SPLASH && route != Destinations.GUIDE) {
+    LaunchedEffect(openDot, previewId, route) {
+        if (route == null || route == Destinations.SPLASH || route == Destinations.GUIDE) return@LaunchedEffect
+        if (previewId != null) {
+            consumeDotRequest()
+            if (DotShareController.preview.value?.id == previewId) {
+                navController.navigate("${Destinations.MULTI_TASK_PREVIEW}/shared/$previewId") { launchSingleTop = true }
+            }
+        } else if (openDot) {
             consumeDotRequest()
             if (route != "dot-bridge") navController.navigate("dot-bridge") { launchSingleTop = true }
         }

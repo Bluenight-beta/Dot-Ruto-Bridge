@@ -33,4 +33,11 @@ interface IDisplayManager {
     boolean isDotShareDisplay(int displayId) = 12;
 
     boolean resizeDotDisplay(int displayId, in String expectedUniqueId, int width, int height, int density) = 13;
+
+    // A temporary display is released by its creator's handle, never by a recycled display ID.
+    @nullable DisplayInfo createDotDisplay(in IBinder owner, in String name, int width, int height, int density) = 14;
+    boolean releaseDotDisplay(in IBinder owner) = 15;
+
+    @nullable BitmapWrapper captureDotFrame(int displayId, in String expectedUniqueId,
+        int sourceWidth, int sourceHeight, int maxEdge) = 16;
 }

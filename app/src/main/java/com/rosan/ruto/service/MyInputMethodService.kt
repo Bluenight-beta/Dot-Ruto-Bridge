@@ -1,12 +1,10 @@
 package com.rosan.ruto.service
 
 import android.inputmethodservice.InputMethodService
-import android.os.IBinder
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 
-class MyInputMethodService : InputMethodService(), IImeManager {
+class MyInputMethodService : InputMethodService() {
     companion object {
         var INSTANCE: MyInputMethodService? = null
             private set
@@ -58,30 +56,18 @@ class MyInputMethodService : InputMethodService(), IImeManager {
         it.setSelection(0, Int.MAX_VALUE) && it.commitText("", 0)
     } == true
 
-    override fun readyInput() {
-        TODO("Not yet implemented")
-    }
-
-    override fun finishInput() {
-        TODO("Not yet implemented")
-    }
-
-    override fun text(text: String) {
+    fun text(text: String) {
         commitText(text, 1)
     }
 
-    override fun print(code: String) {
+    fun print(code: String) {
         for (c in code) {
             commitText(c.toString(), 1)
             Thread.sleep(50)
         }
     }
 
-    override fun clear() {
+    fun clear() {
         clearText()
-    }
-
-    override fun asBinder(): IBinder {
-        TODO("Not yet implemented")
     }
 }

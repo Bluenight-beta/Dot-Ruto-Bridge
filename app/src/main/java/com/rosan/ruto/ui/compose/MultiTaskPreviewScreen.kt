@@ -1,13 +1,15 @@
 package com.rosan.ruto.ui.compose
 
 import com.rosan.ruto.R
-import android.app.Activity
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.util.Log
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.Image
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +26,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -33,16 +37,20 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -50,7 +58,12 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavController
+import com.rosan.ruto.dot.DotShareController
+import kotlinx.coroutines.delay
 import com.rosan.ruto.ui.compose.screen_preview.AppPickerDialog
 import com.rosan.ruto.ui.compose.screen_preview.FloatingActionMenu
 import com.rosan.ruto.ui.viewmodel.MultiTaskPreviewViewModel
@@ -64,31 +77,67 @@ import kotlin.math.sin
 fun MultiTaskPreviewScreen(
     navController: NavController,
     displayIds: List<Int>,
+    previewId: String? = null,
     onExit: () -> Unit = { navController.popBackStack() }
 ) {
-    val viewModel: MultiTaskPreviewViewModel = koinViewModel { parametersOf(displayIds) }
-    val displaySizes by viewModel.displaySizes.collectAsState()
     val view = LocalView.current
+    val window = LocalActivity.current?.window
+    val link = if (previewId == null) null else DotShareController.preview.collectAsState().value
+        ?.takeIf { it.id == previewId && it.current() }
+    if (previewId != null && (link == null || window == null)) {
+        LaunchedEffect(previewId) { onExit() }
+        return
+    }
+    // Notification previews share the task window, never the interactive Surface or input path.
+    val ids = link?.let { listOf(it.target.id) } ?: displayIds
+    val viewModel: MultiTaskPreviewViewModel? = if (link == null) koinViewModel { parametersOf(ids) } else null
+    val displaySizes = viewModel?.displaySizes?.collectAsState()?.value.orEmpty()
+    var frame by remember(link) { mutableStateOf<ImageBitmap?>(null) }
+    var unavailable by remember(link) { mutableStateOf(false) }
+    if (link != null) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(link, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                try {
+                    while (link.current()) {
+                        val image = link.session.preview(link.target)
+                        if (!link.current()) break
+                        unavailable = image == null
+                        frame = image?.asImageBitmap()
+                        delay(650)
+                    }
+                } finally {
+                    frame = null
+                    unavailable = false
+                }
+            }
+        }
+    }
     val density = LocalDensity.current
 
     val zIndexMap = remember {
         mutableStateMapOf<Int, Float>().apply {
-            displayIds.forEachIndexed { index, id -> put(id, index.toFloat()) }
+            ids.forEachIndexed { index, id -> put(id, index.toFloat()) }
         }
     }
-    var topZIndex by remember { mutableFloatStateOf(displayIds.size.toFloat()) }
-    var activeDisplayId by remember { mutableStateOf<Int?>(displayIds.firstOrNull()) }
-    var isDragMode by remember { mutableStateOf(false) }
+    var topZIndex by remember { mutableFloatStateOf(ids.size.toFloat()) }
+    var activeDisplayId by remember { mutableStateOf<Int?>(ids.firstOrNull()) }
+    var isDragMode by remember(link) { mutableStateOf(link != null) }
     var showAppPickerDialog by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        val window = (view.context as? Activity)?.window
+    DisposableEffect(window, link) {
+        val secure = WindowManager.LayoutParams.FLAG_SECURE
+        val protect = link != null && window != null && (window.attributes.flags and secure) == 0
+        if (protect) window.addFlags(secure)
         val insetsController = window?.let { WindowCompat.getInsetsController(it, view) }
         insetsController?.apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        onDispose { insetsController?.show(WindowInsetsCompat.Type.systemBars()) }
+        onDispose {
+            insetsController?.show(WindowInsetsCompat.Type.systemBars())
+            if (protect) window.clearFlags(secure)
+        }
     }
 
     BoxWithConstraints(
@@ -114,8 +163,12 @@ fun MultiTaskPreviewScreen(
         val screenWidthPx = constraints.maxWidth.toFloat()
         val screenHeightPx = constraints.maxHeight.toFloat()
 
-        displayIds.forEachIndexed { index, displayId ->
-            val remoteSize = displaySizes[displayId]
+        if (link != null && frame == null) {
+            val label = if (unavailable) R.string.dot_preview_not_available else R.string.ruto_dot_wait_frame
+            Text(stringResource(label), Modifier.align(Alignment.Center), color = Color.White)
+        }
+        ids.forEachIndexed { index, displayId ->
+            val remoteSize = frame?.let { Size(it.width.toFloat(), it.height.toFloat()) } ?: displaySizes[displayId]
             if (remoteSize != null && remoteSize.width > 0) {
                 val (winWidthDp, winHeightDp) = remember(remoteSize, maxWidth, maxHeight) {
                     val remoteAspect = remoteSize.width / remoteSize.height
@@ -124,7 +177,7 @@ fun MultiTaskPreviewScreen(
                     else Pair(maxHeight * remoteAspect, maxHeight)
                 }
 
-                val initialOffset = remember(displayId) {
+                val initialOffset = remember(displayId, winWidthDp, winHeightDp) {
                     val wPx = with(density) { winWidthDp.toPx() }
                     val hPx = with(density) { winHeightDp.toPx() }
                     Offset(
@@ -143,6 +196,7 @@ fun MultiTaskPreviewScreen(
                     height = winHeightDp,
                     remoteSize = remoteSize,
                     viewModel = viewModel,
+                    preview = frame,
                     onInteract = {
                         activeDisplayId = displayId
                         if (zIndexMap[displayId] != topZIndex) {
@@ -153,7 +207,7 @@ fun MultiTaskPreviewScreen(
             }
         }
 
-        if (showAppPickerDialog && activeDisplayId != null) {
+        if (viewModel != null && showAppPickerDialog && activeDisplayId != null) {
             AppPickerDialog(onDismiss = { showAppPickerDialog = false }, onAppSelected = { pkg ->
                 showAppPickerDialog = false
                 activeDisplayId?.let { viewModel.launch(it, pkg) }
@@ -161,7 +215,7 @@ fun MultiTaskPreviewScreen(
         }
 
         FloatingActionMenu(
-            subButtons = listOf(
+            subButtons = if (link != null) listOf(Icons.Filled.Close to R.string.ruto_close) else listOf(
                 Icons.AutoMirrored.Filled.ArrowBack to R.string.ruto_back,
                 Icons.Filled.Apps to R.string.ruto_select_app,
                 (if (isDragMode) Icons.Filled.TouchApp else Icons.Filled.PanTool) to R.string.ruto_toggle_mode,
@@ -169,7 +223,7 @@ fun MultiTaskPreviewScreen(
             ),
             onButtonClick = { action ->
                 when (action) {
-                    R.string.ruto_back -> activeDisplayId?.let { viewModel.clickBack(it) }
+                    R.string.ruto_back -> activeDisplayId?.let { viewModel?.clickBack(it) }
                     R.string.ruto_select_app -> if (activeDisplayId != null) showAppPickerDialog = true
                     R.string.ruto_toggle_mode -> isDragMode = !isDragMode
                     R.string.ruto_close -> onExit()
@@ -193,11 +247,12 @@ fun TaskWindow(
     width: Dp,
     height: Dp,
     remoteSize: Size,
-    viewModel: MultiTaskPreviewViewModel,
+    viewModel: MultiTaskPreviewViewModel?,
+    preview: ImageBitmap? = null,
     onInteract: () -> Unit
 ) {
     // 状态管理
-    var offset by remember(displayId) { mutableStateOf(initialOffset) }
+    var offset by remember(displayId, initialOffset) { mutableStateOf(initialOffset) }
     var scale by remember(displayId) { mutableFloatStateOf(1f) }
     var rotation by remember(displayId) { mutableFloatStateOf(0f) }
 
@@ -252,6 +307,12 @@ fun TaskWindow(
                     }
                 }
             }) {
+        if (viewModel == null) {
+            preview?.let {
+                Image(it, stringResource(R.string.ruto_dot_live_preview), modifier = Modifier.fillMaxSize())
+            }
+            return@Box
+        }
         AndroidView(factory = { context ->
             TextureView(context).also { textureView ->
                 textureView.isOpaque = true
