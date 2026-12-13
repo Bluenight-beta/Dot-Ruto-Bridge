@@ -1,0 +1,106 @@
+name: Stage Android beta assets
+
+on:
+  workflow_dispatch:
+
+# Only stage the reviewed source in the existing beta draft. Publication is separate.
+permissions: {}
+concurrency: stage-dot-ruto-1-9-23-beta-1
+env:
+  SOURCE_SHA: dd83b12780052d568ce1c474c25006915a66341e
+  TAG: v1.9.23-beta.1
+  RELEASE_ID: '480396835'
+  APK: Dot-Ruto-Bridge-v1.9.23-beta.1-debug.apk
+  TEMPLATE: Dot-Ruto-Bridge-v1.9.23-beta.1-private-plugin-skill-template.zip
+
+jobs:
+  build:
+    if: github.repository_id == '1494591612' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Test and build the debug APK
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+          bash tools/test-local.sh
+          bash tools/build-debug.sh --no-daemon --max-workers=2 :app:testDebugUnitTest
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/$APK"
+          python3 tools/verify-apk.py "out/$APK"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -c 4 "out/$APK"
+          "$tools/apksigner" verify --print-certs "out/$APK" | grep -F 'CN=Android Debug'
+          "$tools/aapt2" dump badging "out/$APK" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.rosan.ruto.dotbridge' versionCode='38' versionName='1.9.23'" "$RUNNER_TEMP/badging"
+          grep -Fx 'application-debuggable' "$RUNNER_TEMP/badging"
+      - name: Package only the portable skill and its license
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, time, zipfile
+          from pathlib import Path
+          root = Path('docs/dot-ruto-bridge')
+          files = ['LICENSE', 'assets/dot.svg', 'plugin.json', 'skills/secondary-screen/SKILL.md']
+          package = Path('out') / os.environ['TEMPLATE']
+          epoch = int(subprocess.check_output(['git', 'show', '-s', '--format=%ct', 'HEAD']))
+          with zipfile.ZipFile(package, 'w') as archive:
+              for name in files:
+                  path = Path(name) if name == 'LICENSE' else root / name
+                  entry = zipfile.ZipInfo(name, time.gmtime(epoch)[:6])
+                  entry.external_attr = 0o100644 << 16
+                  archive.writestr(entry, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+          with zipfile.ZipFile(package) as archive:
+              assert archive.namelist() == files and archive.testzip() is None
+              assert json.loads(archive.read('plugin.json'))['name'] == 'dot-ruto-bridge'
+          PY
+          cd out
+          sha256sum "$APK" "$TEMPLATE" > SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: beta-assets
+          if-no-files-found: error
+          retention-days: 1
+          path: |
+            out/${{ env.APK }}
+            out/${{ env.TEMPLATE }}
+            out/SHA256SUMS.txt
+
+  stage:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: beta-assets
+          path: out
+      - name: Check the empty draft and attach the three files
+        working-directory: out
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum "$APK" "$TEMPLATE" | cmp - SHA256SUMS.txt
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json apiUrl,tagName,isDraft,isPrerelease,targetCommitish,assets |
+            jq -e '.isDraft and .isPrerelease and .tagName == env.TAG and
+              .apiUrl == (env.GITHUB_API_URL + "/repos/" + env.GITHUB_REPOSITORY + "/releases/" + env.RELEASE_ID) and
+              .targetCommitish == env.SOURCE_SHA and (.assets | length == 0)'
+          gh release upload "$TAG" "$APK" "$TEMPLATE" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" |
+            jq -er 'select(.draft and .prerelease and .target_commitish == env.SOURCE_SHA and
+              (.assets | length == 3)) | .assets[] | select(.state == "uploaded") |
+              (.digest | ltrimstr("sha256:")) + "  " + .name' | sort > "$RUNNER_TEMP/remote"
+          sha256sum "$APK" "$TEMPLATE" SHA256SUMS.txt | sort | cmp - "$RUNNER_TEMP/remote"
