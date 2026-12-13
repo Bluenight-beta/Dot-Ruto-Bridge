@@ -4,7 +4,7 @@
 
 ## 從這裡開始
 
-**Dot Ruto Bridge** 探索的是讓助理在手機上操作：由你啟動分享，經由私人 ChatGPT 自訂 MCP 和 Secure MCP Tunnel，讀取已分享的副螢幕，並在本次授權下打開 App 或點按。它並非 Nothing 專用；不同手機、Android 版本及 App 的相容性仍待驗證。
+**Dot Ruto Bridge** 探索的是讓助理在手機上操作：由你啟動分享，經由私人 ChatGPT 自訂 MCP 和 Secure MCP Tunnel，讀取已分享的副螢幕，並在本次授權下打開 App 或點按
 
 [Nothing 的 Essential App](https://nothing.community/d/65479) 也有 MCP，但它提供的是錄音與逐字稿等資料。兩邊的用途不同，目前沒有直接整合。
 
