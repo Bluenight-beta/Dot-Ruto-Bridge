@@ -4,7 +4,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class SuspendLazy<T>(private val initializer: suspend () -> T) {
-    private var cached: T? = null
+    @Volatile private var cached: T? = null
     private val mutex = Mutex()
 
     suspend fun get(): T {
@@ -17,6 +17,8 @@ class SuspendLazy<T>(private val initializer: suspend () -> T) {
             cached ?: initializer().also { cached = it }
         }
     }
+
+    fun peek(): T? = cached
 
     fun clear() {
         cached = null

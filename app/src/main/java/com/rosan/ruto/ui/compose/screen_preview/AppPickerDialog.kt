@@ -1,5 +1,7 @@
 package com.rosan.ruto.ui.compose.screen_preview
 
+import com.rosan.ruto.R
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
@@ -77,15 +79,17 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withContext
 
-enum class AppSortBy {
-    AppName, PackageName, InstallTime
+enum class AppSortBy(val labelRes: Int) {
+    AppName(R.string.ruto_sort_name),
+    PackageName(R.string.ruto_sort_package),
+    InstallTime(R.string.ruto_sort_install)
 }
 
 // 新增过滤枚举
-enum class AppFilter(val label: String) {
-    All("All"),
-    User("User Only"),
-    System("System Only")
+enum class AppFilter(val labelRes: Int) {
+    All(R.string.ruto_filter_all),
+    User(R.string.ruto_filter_user),
+    System(R.string.ruto_filter_system)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -180,7 +184,7 @@ fun AppPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.ruto_cancel)) }
         }
     )
 }
@@ -203,9 +207,9 @@ private fun SearchBarHeader(
     ) { searching ->
         if (!searching) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text("Select App", style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.ruto_select_app), style = MaterialTheme.typography.headlineSmall)
                 IconButton(onClick = { onSearchToggle(true) }) {
-                    Icon(Icons.Default.Search, "Search")
+                    Icon(Icons.Default.Search, stringResource(R.string.ruto_search))
                 }
             }
         } else {
@@ -215,10 +219,10 @@ private fun SearchBarHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester),
-                placeholder = { Text("Search apps...") },
+                placeholder = { Text(stringResource(R.string.ruto_search_apps)) },
                 trailingIcon = {
                     IconButton(onClick = { onSearchToggle(false); onTextChange("") }) {
-                        Icon(Icons.Default.Close, "Close")
+                        Icon(Icons.Default.Close, stringResource(R.string.ruto_close))
                     }
                 },
                 singleLine = true,
@@ -245,7 +249,7 @@ private fun FilterChips(selected: AppFilter, onSelected: (AppFilter) -> Unit) {
             FilterChip(
                 selected = selected == filter,
                 onClick = { onSelected(filter) },
-                label = { Text(filter.label) },
+                label = { Text(stringResource(filter.labelRes)) },
                 leadingIcon = if (selected == filter) {
                     { Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }
                 } else null,
@@ -301,7 +305,7 @@ private fun EmptyState(isFiltered: Boolean) {
             modifier = Modifier.size(48.dp),
             tint = MaterialTheme.colorScheme.outline
         )
-        Text("No results found", color = MaterialTheme.colorScheme.outline)
+        Text(stringResource(R.string.ruto_no_results), color = MaterialTheme.colorScheme.outline)
     }
 }
 
@@ -412,13 +416,13 @@ private fun SortControl(
                     contentDescription = null
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(text = "Sort: ${sortBy.name}", style = MaterialTheme.typography.labelLarge)
+                Text(text = stringResource(R.string.ruto_sort_fmt, stringResource(sortBy.labelRes)), style = MaterialTheme.typography.labelLarge)
                 Icon(Icons.Default.ArrowDropDown, contentDescription = null)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 AppSortBy.entries.forEach {
                     DropdownMenuItem(
-                        text = { Text(it.name) },
+                        text = { Text(stringResource(it.labelRes)) },
                         onClick = {
                             onSortByChange(it)
                             expanded = false
@@ -432,7 +436,7 @@ private fun SortControl(
             val rotation by animateFloatAsState(if (isDescending) 180f else 0f, label = "Rotate")
             Icon(
                 Icons.Default.ArrowDropDown,
-                contentDescription = null,
+                contentDescription = stringResource(R.string.ruto_sort_desc),
                 modifier = Modifier.rotate(rotation),
                 tint = MaterialTheme.colorScheme.primary
             )

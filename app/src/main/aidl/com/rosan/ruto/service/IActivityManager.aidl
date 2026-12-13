@@ -8,4 +8,6 @@ interface IActivityManager {
     void startApp(in String packageName, int displayId);
 
     void startActivity(in Intent intent, int displayId);
+
+    boolean startDotApp(in String packageName, int displayId, in String expectedUniqueId);
 }

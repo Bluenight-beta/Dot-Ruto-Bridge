@@ -1,5 +1,7 @@
 package com.rosan.ruto.ui.compose.screen_list
 
+import com.rosan.ruto.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,7 +34,8 @@ fun CreateDisplayDialog(
     val defaultWidth = defaultDisplay?.logicalWidth ?: 1080
     val defaultHeight = defaultDisplay?.logicalHeight ?: 1920
     val defaultDensity = defaultDisplay?.logicalDensityDpi ?: 420
-    var name by remember { mutableStateOf("Virtual Screen") }
+    val defaultName = stringResource(R.string.ruto_virtual_screen)
+    var name by remember { mutableStateOf(defaultName) }
     var width by remember { mutableStateOf("$defaultWidth") }
     var height by remember { mutableStateOf("$defaultHeight") }
     var density by remember { mutableStateOf("$defaultDensity") }
@@ -47,7 +50,7 @@ fun CreateDisplayDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create New Display") },
+        title = { Text(stringResource(R.string.ruto_create_display)) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -56,7 +59,7 @@ fun CreateDisplayDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Display Name") },
+                    label = { Text(stringResource(R.string.ruto_display_name)) },
                     isError = nameError,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -64,7 +67,7 @@ fun CreateDisplayDialog(
                 OutlinedTextField(
                     value = width,
                     onValueChange = { if (it.all { c -> c.isDigit() }) width = it },
-                    label = { Text("Width (px)") },
+                    label = { Text(stringResource(R.string.ruto_width)) },
                     isError = widthInt <= 0,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
@@ -72,7 +75,7 @@ fun CreateDisplayDialog(
                 OutlinedTextField(
                     value = height,
                     onValueChange = { if (it.all { c -> c.isDigit() }) height = it },
-                    label = { Text("Height (px)") },
+                    label = { Text(stringResource(R.string.ruto_height)) },
                     isError = heightInt <= 0,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
@@ -80,7 +83,7 @@ fun CreateDisplayDialog(
                 OutlinedTextField(
                     value = density,
                     onValueChange = { if (it.all { c -> c.isDigit() }) density = it },
-                    label = { Text("Density (DPI)") },
+                    label = { Text(stringResource(R.string.ruto_density)) },
                     isError = densityInt <= 0,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
@@ -92,12 +95,12 @@ fun CreateDisplayDialog(
                 onClick = { onConfirm(name, widthInt, heightInt, densityInt) },
                 enabled = isFormValid
             ) {
-                Text("Create")
+                Text(stringResource(R.string.ruto_create))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.ruto_cancel))
             }
         }
     )

@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+  <string name="dot_debug_scope">"本地调试有独立权限：已授权的本地客户端可以明确请求主屏，MCP 隧道不可以。"</string>
+  <string name="dot_accessibility_name">"Dot 副屏读取"</string>
+  <string name="dot_accessibility_description">"读取共享副屏上的按钮与文字，不读取主屏，也不授予点击或滑动权限。你可以随时在这里关闭。"</string>
+  <string name="dot_notice_secondary_channel">"Dot 副屏共享"</string>
+  <string name="dot_notice_secondary_title">"Dot 已读取副屏"</string>
+  <string name="dot_notice_secondary_body">"点按打开只读副屏预览"</string>
+  <string name="dot_notice_main_channel">"Dot 屏幕活动"</string>
+  <string name="dot_notice_main_title">"本地调试客户端已读取主屏"</string>
+  <string name="dot_notice_main_body">"这是主屏，不是副屏。不需要时请停止共享。"</string>
+  <string name="dot_notice_stop">"停止共享"</string>
+  <string name="dot_notice_sharing_channel">"Dot 共享状态"</string>
+  <string name="dot_notice_sharing_title">"副屏共享已开启"</string>
+  <string name="dot_notice_sharing_body">"停止共享不会关闭 Ruto。"</string>
+  <string name="dot_notice_debug_channel">"Dot 调试状态"</string>
+  <string name="dot_notice_debug_title">"Dot 正在使用%1$s"</string>
+  <string name="dot_notice_debug_body">"Android 调试有独立权限，不受共享开关控制。"</string>
+  <string name="dot_display_temporary">"Dot · 临时副屏"</string>
+  <string name="dot_preview_not_available">"无法访问共享副屏。"</string>
+</resources>

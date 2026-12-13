@@ -8,45 +8,23 @@ plugins {
     alias(libs.plugins.google.devtools.ksp)
 }
 
-val keystoreDir: String = "$rootDir/keystore"
-
-val keystoreProps: Properties = Properties()
-for (name in arrayOf("r0s.properties", "debug.properties")) {
-    val f: File = file("$keystoreDir/$name")
-    if (!f.exists()) continue
-    keystoreProps.load(f.inputStream())
-    break
-}
-
 android {
     namespace = "com.rosan.ruto"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.rosan.ruto"
+        applicationId = "com.rosan.ruto.dotbridge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 38
+        versionName = "1.9.23"
 
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")
         }
     }
 
-    signingConfigs {
-        val storeFile: File = file("$keystoreDir/${keystoreProps.getProperty("storeFile")}")
-        val storePassword: String = keystoreProps.getProperty("storePassword")
-        val keyAlias: String = keystoreProps.getProperty("keyAlias")
-        val keyPassword: String = keystoreProps.getProperty("keyPassword")
-        getByName("debug") {
-            this.storeFile = storeFile
-            this.storePassword = storePassword
-            this.keyAlias = keyAlias
-            this.keyPassword = keyPassword
-        }
-    }
-
+    // The isolated demo uses Android's debug key, never the upstream signing key.
     buildTypes {
         release {
             isMinifyEnabled = true

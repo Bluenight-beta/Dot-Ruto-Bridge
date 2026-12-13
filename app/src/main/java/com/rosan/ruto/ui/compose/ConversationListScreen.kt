@@ -1,5 +1,7 @@
 package com.rosan.ruto.ui.compose
 
+import com.rosan.ruto.R
+import androidx.compose.ui.res.stringResource
 import android.view.DisplayInfo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -134,15 +136,15 @@ fun ConversationListScreen(
                                 }.using(SizeTransform(clip = false))
                             }, label = "TextPushAnimation"
                         ) { targetSize ->
-                            Text(text = "$targetSize selected")
+                            Text(text = stringResource(R.string.ruto_selected, targetSize))
                         }
                     }, navigationIcon = {
                         IconButton(onClick = { selectedIds = emptyList() }) {
-                            Icon(Icons.Default.Close, contentDescription = "Close")
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.ruto_close))
                         }
                     }, actions = {
                         IconButton(onClick = { selectedIds = conversations.map { it.id } }) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "Select All")
+                            Icon(Icons.Default.SelectAll, contentDescription = stringResource(R.string.ruto_select_all))
                         }
                     })
                 } else {
@@ -150,11 +152,11 @@ fun ConversationListScreen(
                         title = {
                             Column {
                                 Text(
-                                    "Conversations",
+                                    stringResource(R.string.ruto_conversations),
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    "History of your AI interactions",
+                                    stringResource(R.string.ruto_conversation_history),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Normal
@@ -164,7 +166,7 @@ fun ConversationListScreen(
                         navigationIcon = {
                             IconButton(onClick = { navController.popBackStack() }) {
                                 Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back"
+                                    Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.ruto_back)
                                 )
                             }
                         },
@@ -198,9 +200,9 @@ fun ConversationListScreen(
                     }, label = "floatingActionButton"
                 ) { selectionMode ->
                     if (selectionMode) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete")
+                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.ruto_delete))
                     } else {
-                        Icon(Icons.Default.Add, contentDescription = "Add")
+                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.ruto_add))
                     }
                 }
             }
@@ -266,7 +268,8 @@ private fun CreateConversationDialog(
     onDismiss: () -> Unit,
     onConfirm: (conversationModel: ConversationModel) -> Unit,
 ) {
-    var name by remember { mutableStateOf("New Conversation") }
+    val defaultName = stringResource(R.string.ruto_new_conversation)
+    var name by remember { mutableStateOf(defaultName) }
     var aiId by remember { mutableStateOf<Long?>(null) }
 
     var isTaskConversation by remember { mutableStateOf(false) }
@@ -280,7 +283,7 @@ private fun CreateConversationDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create New Conversation") },
+        title = { Text(stringResource(R.string.ruto_create_conversation)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -289,12 +292,12 @@ private fun CreateConversationDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Name") },
+                    label = { Text(stringResource(R.string.ruto_name)) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                Text("AI Model", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.ruto_ai_model), style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     aiModels.forEach { aiModel ->
                         FilterChip(
@@ -321,9 +324,9 @@ private fun CreateConversationDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Task Mode", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.ruto_task_mode), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Enable screen-specific automation",
+                            stringResource(R.string.ruto_task_mode_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -339,13 +342,13 @@ private fun CreateConversationDialog(
 
                 AnimatedVisibility(visible = isTaskConversation) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Select Target Screen", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.ruto_target_display), style = MaterialTheme.typography.labelLarge)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             displays.forEach { display ->
                                 FilterChip(
                                     selected = selectedDisplayId == display.displayId,
                                     onClick = { selectedDisplayId = display.displayId },
-                                    label = { Text("Display ${display.displayId} (${display.name})") },
+                                    label = { Text(stringResource(R.string.ruto_display_name_format, display.displayId, display.name)) },
                                     leadingIcon = {
                                         if (selectedDisplayId == display.displayId) {
                                             Icon(
@@ -376,11 +379,11 @@ private fun CreateConversationDialog(
                 },
                 enabled = aiId != null && (!isTaskConversation || selectedDisplayId != null)
             ) {
-                Text("Confirm")
+                Text(stringResource(R.string.ruto_confirm))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.ruto_cancel)) }
         }
     )
 }
@@ -452,7 +455,7 @@ fun ConversationListItem(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "Model: ${aiModels.find { it.id == conversation.aiId }?.name ?: "Unknown"}",
+                        stringResource(R.string.ruto_model_fmt, aiModels.find { it.id == conversation.aiId }?.name ?: stringResource(R.string.ruto_unknown)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
@@ -494,13 +497,13 @@ fun EmptyConversation() {
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            "No conversations yet",
+            stringResource(R.string.ruto_no_conversations),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            "Start a new AI session to get started",
+            stringResource(R.string.ruto_new_conversation_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
         )

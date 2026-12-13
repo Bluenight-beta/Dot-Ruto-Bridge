@@ -1,5 +1,6 @@
 package com.rosan.ruto.service
 
+import com.rosan.ruto.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -64,7 +65,7 @@ class KeepAliveService : Service(), KoinComponent {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val serviceChannel = NotificationChannel(
                 CHANNEL_ID,
-                "Keep Alive Service Channel",
+                getString(R.string.ruto_keep_alive_channel),
                 NotificationManager.IMPORTANCE_DEFAULT
             )
             val manager = getSystemService(NotificationManager::class.java)
@@ -83,8 +84,8 @@ class KeepAliveService : Service(), KoinComponent {
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Ruto Service")
-            .setContentText("Ruto is running to stay active.")
+            .setContentTitle(getString(R.string.ruto_keep_alive_title))
+            .setContentText(getString(R.string.ruto_keep_alive_body))
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .build()
     }

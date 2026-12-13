@@ -1,5 +1,7 @@
 package com.rosan.ruto.ui.compose
 
+import com.rosan.ruto.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.SizeTransform
@@ -137,15 +139,15 @@ fun LlmModelListScreen(navController: NavController, insets: WindowInsets) {
                                 }.using(SizeTransform(clip = false))
                             }, label = "TextPushAnimation"
                         ) { targetSize ->
-                            Text(text = "$targetSize selected")
+                            Text(text = stringResource(R.string.ruto_selected, targetSize))
                         }
                     }, navigationIcon = {
                         IconButton(onClick = { selectedIds = emptyList() }) {
-                            Icon(Icons.Default.Close, contentDescription = "Close")
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.ruto_close))
                         }
                     }, actions = {
                         IconButton(onClick = { selectedIds = models.map { it.id } }) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "Select All")
+                            Icon(Icons.Default.SelectAll, contentDescription = stringResource(R.string.ruto_select_all))
                         }
                     })
                 } else {
@@ -153,11 +155,11 @@ fun LlmModelListScreen(navController: NavController, insets: WindowInsets) {
                         title = {
                             Column {
                                 Text(
-                                    "LLM Models",
+                                    stringResource(R.string.ruto_llm_models),
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    "Manage and configure your AI brains",
+                                    stringResource(R.string.ruto_manage_models),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Normal
@@ -167,8 +169,14 @@ fun LlmModelListScreen(navController: NavController, insets: WindowInsets) {
                         navigationIcon = {
                             IconButton(onClick = { navController.popBackStack() }) {
                                 Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back"
+                                    Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.ruto_back)
                                 )
+                            }
+                        },
+                        actions = {
+                            TextButton(onClick = { navController.navigate("dot-bridge") }) {
+                                DotAvatar()
+                                Text("Dot", modifier = Modifier.padding(start = 6.dp))
                             }
                         },
                         scrollBehavior = scrollBehavior,
@@ -204,9 +212,9 @@ fun LlmModelListScreen(navController: NavController, insets: WindowInsets) {
                     }, label = "floatingActionButton"
                 ) { selectionMode ->
                     if (selectionMode) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete")
+                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.ruto_delete))
                     } else {
-                        Icon(Icons.Default.Add, contentDescription = "Add")
+                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.ruto_add))
                     }
                 }
             }
@@ -233,13 +241,13 @@ fun LlmModelListScreen(navController: NavController, insets: WindowInsets) {
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        "No models added yet",
+                        stringResource(R.string.ruto_no_models),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        "Add your first AI model to get started",
+                        stringResource(R.string.ruto_add_first_model),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
@@ -372,7 +380,7 @@ private fun ModelItem(
                         color = typeColor.copy(alpha = 0.15f), shape = CircleShape
                     ) {
                         Text(
-                            text = model.type.name,
+                            text = model.type.uiLabel,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelSmall,
                             color = typeColor,
@@ -387,7 +395,7 @@ private fun ModelItem(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         ) {
                             Text(
-                                text = cap.name,
+                                text = stringResource(R.string.ruto_vision),
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.labelSmall
                             )
@@ -428,7 +436,8 @@ private fun ModelEditorDialog(
     onConfirm: () -> Unit
 ) {
     val isEditing = modelToEdit != null
-    var name by remember { mutableStateOf(modelToEdit?.name ?: "New Model") }
+    val defaultName = stringResource(R.string.ruto_new_model)
+    var name by remember { mutableStateOf(modelToEdit?.name ?: defaultName) }
     var baseUrl by remember { mutableStateOf(modelToEdit?.baseUrl ?: "https://api.openai.com/v1/") }
     var modelId by remember { mutableStateOf(modelToEdit?.modelId ?: "gpt-3.5-turbo") }
     var apiKey by remember { mutableStateOf(modelToEdit?.apiKey ?: "") }
@@ -442,7 +451,7 @@ private fun ModelEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isEditing) "Edit Model" else "Add Model") },
+        title = { Text(if (isEditing) stringResource(R.string.ruto_edit_model) else stringResource(R.string.ruto_add_model)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -451,28 +460,28 @@ private fun ModelEditorDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Name") },
+                    label = { Text(stringResource(R.string.ruto_name)) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
-                    label = { Text("Base URL") },
+                    label = { Text(stringResource(R.string.ruto_base_url)) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
                 OutlinedTextField(
                     value = modelId,
                     onValueChange = { modelId = it },
-                    label = { Text("Model ID") },
+                    label = { Text(stringResource(R.string.ruto_model_id)) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text("API Key") },
+                    label = { Text(stringResource(R.string.ruto_api_key)) },
                     modifier = Modifier.fillMaxWidth(),
                     visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -484,20 +493,20 @@ private fun ModelEditorDialog(
                         IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
                             Icon(
                                 imageVector = image,
-                                contentDescription = "Toggle API Key Visibility"
+                                contentDescription = if (apiKeyVisible) stringResource(R.string.ruto_hide_api_key) else stringResource(R.string.ruto_show_api_key)
                             )
                         }
                     })
 
                 // AiType Chips (单选)
-                Text("Model Type", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.ruto_model_type), style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AiType.entries.forEach { type ->
                         FilterChip(
                             modifier = Modifier.animateContentSize(),
                             selected = selectedType == type,
                             onClick = { selectedType = type },
-                            label = { Text(type.name) },
+                            label = { Text(type.uiLabel) },
                             leadingIcon = {
                                 if (selectedType != type) return@FilterChip
                                 Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp))
@@ -507,7 +516,7 @@ private fun ModelEditorDialog(
                 }
 
                 // Capabilities Chips (多选)
-                Text("Capabilities", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.ruto_capabilities), style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AiCapability.entries.forEach { cap ->
                         val isSelected = selectedCapabilities.contains(cap)
@@ -517,7 +526,7 @@ private fun ModelEditorDialog(
                                 selectedCapabilities =
                                     if (isSelected) selectedCapabilities - cap else selectedCapabilities + cap
                             },
-                            label = { Text(cap.name) },
+                            label = { Text(stringResource(R.string.ruto_vision)) },
                             leadingIcon = {
                                 if (!isSelected) return@FilterChip
                                 Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp))
@@ -552,7 +561,12 @@ private fun ModelEditorDialog(
                     onConfirm()
                 },
                 enabled = name.isNotBlank() && modelId.isNotBlank() && apiKey.isNotBlank()
-            ) { Text("Confirm") }
+            ) { Text(stringResource(R.string.ruto_confirm)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ruto_cancel)) } })
+}
+
+private val AiType.uiLabel: String get() = when (this) {
+    AiType.OPENAI -> "OpenAI"
+    AiType.GEMINI -> "Gemini"
 }

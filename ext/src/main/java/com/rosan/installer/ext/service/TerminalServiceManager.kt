@@ -33,6 +33,8 @@ class TerminalServiceManager(private val context: Context, val shell: String) : 
         }
     }
 
+    override fun peekConnected(): Boolean = terminalLoader.peek()?.initialized() == true
+
     override suspend fun ensureConnected() {
         terminalLoader.get().init(context)
     }

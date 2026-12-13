@@ -27,4 +27,10 @@ interface IDisplayManager {
     void release(int displayId) = 9;
 
     int createDisplay2(in Surface surface) = 10;
+
+    @nullable BitmapWrapper captureDotDisplay(int displayId, in String expectedUniqueId) = 11;
+
+    boolean isDotShareDisplay(int displayId) = 12;
+
+    boolean resizeDotDisplay(int displayId, in String expectedUniqueId, int width, int height, int density) = 13;
 }

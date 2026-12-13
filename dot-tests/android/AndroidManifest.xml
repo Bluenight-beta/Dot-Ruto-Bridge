@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rosan.ruto.dotbridge.keystoretest">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+  <application android:debuggable="true" android:label="Ruto Keystore probe" />
+  <instrumentation android:name="bridge.test.CredentialProbe" android:targetPackage="com.rosan.ruto.dotbridge" />
+</manifest>

@@ -38,10 +38,25 @@ class MyInputMethodService : InputMethodService(), IImeManager {
     private fun commitText(text: String, newCursorPosition: Int) =
         inputConnection?.commitText(text, newCursorPosition)
 
-    private fun clearText() = inputConnection?.let {
-        it.setSelection(0, Int.MAX_VALUE)
-        it.commitText("",0)
+    // Use the same Unicode commit as the local Ruto text command. Android can
+    // show the IME on the default display as a fallback; do not use that connection remotely.
+    internal fun commitOnDisplay(displayId: Int, text: String?, expected: InputConnection? = null): Pair<InputConnection, Boolean>? {
+        val output = runCatching { display }.getOrNull() ?: return null
+        if (displayId <= 0 || output.displayId != displayId) return null
+        val connection = inputConnection ?: return null
+        if (connection !== currentInputConnection || editorInfo == null ||
+            (expected != null && connection !== expected)) return null
+        return connection to (if (text == null) clearText() else commitText(text, 1) == true)
     }
+
+    override fun onDestroy() {
+        if (INSTANCE === this) INSTANCE = null
+        super.onDestroy()
+    }
+
+    private fun clearText() = inputConnection?.let {
+        it.setSelection(0, Int.MAX_VALUE) && it.commitText("", 0)
+    } == true
 
     override fun readyInput() {
         TODO("Not yet implemented")

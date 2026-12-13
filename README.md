@@ -1,23 +1,26 @@
 # Dot Ruto Bridge
 
-一個從 Nothing 手機的使用情境出發、面向 Android 的非官方副螢幕橋接實驗。把要交給助理的 App 放到副螢幕，你可以查看操作、隨時停止，不必把主螢幕交出去。
+這是唯一在維護的 Android 原始碼。基於 Ruto-GLM 的 `24e54ff`，保留上游 Git 歷史；沒有遠端，不會自動上傳。舊實驗的原目錄仍在專案上層；舊 APK 不再常駐，見 `../archive/HISTORY.md`。
 
-## 從這裡開始
+## 建置與測試
 
-**Dot Ruto Bridge** 探索的是讓助理在手機上操作：由你啟動分享，經由私人 ChatGPT 自訂 MCP 和 Secure MCP Tunnel，讀取已分享的副螢幕，並在本次授權下打開 App 或點按
+- JDK 21、Android SDK 36。設定 `JAVA_HOME`、`ANDROID_HOME`，執行 `bash tools/build-debug.sh`。依賴已快取時可加 `--offline`。
+- 本機通訊與畫面座標測試：`bash tools/test-local.sh`。
+- APK 內容檢查：`python3 tools/verify-apk.py app/build/outputs/apk/debug/app-debug.apk`。
+- 真機手動驗收與權限邊界：見 [SMOKE-TEST.md](docs/SMOKE-TEST.md)。
+- 輸出：`app/build/outputs/apk/debug/app-debug.apk`。有線調試時，對核對過的手機用 `adb -d install -r`，不要卸載重裝或清除資料。
 
-[Nothing 的 Essential App](https://nothing.community/d/65479) 也有 MCP，但它提供的是錄音與逐字稿等資料。兩邊的用途不同，目前沒有直接整合。
+## 從哪裡改
 
-## 目前進度
+| 範圍 | 檔案 |
+| --- | --- |
+| 分享控制台、狀態與畫面配置 | `ui/compose/DotBridgeDialog.kt` |
+| 時效選項、純介面元件 | `ui/compose/DotBridgeComponents.kt` |
+| 本機除錯資訊的匯出，不含憑證 | `ui/compose/DotBridgeDiagnostics.kt` |
+| 分享與中止、副螢幕生命週期 | `dot/DotShareController.kt`、`dot/DotShareSession.kt` |
+| OpenAI 出站隧道與工具清單 | `dot/DotMcpTunnel.kt` |
+| 憑證的本機加密保存 | `dot/DotMcpCredentialStore.kt` |
+| 英文、簡中、繁中文案 | `app/src/main/res/values*` |
+| 歷史原型和試驗筆記 | `../archive/HISTORY.md`，不在工作目錄或 APK |
 
-本機測試版已驗證副螢幕讀圖、開啟計算機、點按以及行動網路連線。重開分享後的副螢幕穩定性、部分 App 跳回主螢幕的情況，以及舊中階裝置上的能效都還在整理。
-
-這個公開 fork 目前提供專案介紹；本機 Bridge 改動尚未公開。這不是可下載的 Bridge 發行版，也沒有公開 APK 或 ChatGPT 插件。
-
-## 上游與參考
-
-- [Ruto-GLM](https://github.com/iamr0s/Ruto-GLM)：這個 fork 的 Android 基礎。感謝 iamr0s 與上游貢獻者。
-- [Ruto Phone MCP](https://github.com/iamr0s/ruto-phone-mcp)：早期測試 Android 讀圖與操作的獨立專案。
-- [DroidBridge](https://github.com/zephyr7030/DroidBridge)：手機端 MCP 與出站隧道的參考。
-
-本專案與 Nothing 官方無關。
+Kotlin 路徑從 `app/src/main/java/com/rosan/ruto/` 起算。上游 README 和圖片保留在上游 Git 歷史和封存；此頁才是目前操作入口。以後的嘗試用 Git 分支，驗收後再合回 `main`，不再為每版複製整棵來源樹。不要提交金鑰、簽章檔、私人截圖或 APK。

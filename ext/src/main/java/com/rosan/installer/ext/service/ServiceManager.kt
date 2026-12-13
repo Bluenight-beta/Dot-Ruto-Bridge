@@ -11,6 +11,9 @@ interface ServiceManager : Closeable {
         false
     }
 
+    // Passive check for status surfaces: never starts a service or requests authorization.
+    fun peekConnected(): Boolean = false
+
     suspend fun ensureConnected()
 
     suspend fun binderWrapper(binder: IBinder): IBinder

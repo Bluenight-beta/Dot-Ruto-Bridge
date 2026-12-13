@@ -3,7 +3,12 @@ package com.rosan.ruto.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rosan.ruto.device.DeviceManager
-import kotlinx.coroutines.delay
+import com.rosan.ruto.dot.DotShareController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,23 +34,33 @@ class ScreenListViewModel(private val deviceManager: DeviceManager) : ViewModel(
     private val _uiState = MutableStateFlow(ScreenListUiState())
     val uiState: StateFlow<ScreenListUiState> = _uiState.asStateFlow()
 
-    fun loadDisplays() {
+    private var refreshJob: Job? = null
+
+    init {
         viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true) }
-            delay(1000)
-            val displayItems = deviceManager.getDisplayManager().displays.map { displayInfo ->
-                DisplayItem(
-                    displayId = displayInfo.displayId,
-                    name = displayInfo.name,
-                    uniqueId = displayInfo.uniqueId,
-                    logicalWidth = displayInfo.logicalWidth,
-                    logicalHeight = displayInfo.logicalHeight,
-                    logicalDensityDpi = displayInfo.logicalDensityDpi,
-                    isMyDisplay = deviceManager.getDisplayManager()
-                        .isMyDisplay(displayInfo.displayId)
-                )
+            DotShareController.active.collectLatest { active ->
+                if (active == null) loadDisplays(showSpinner = false)
+                else combine(active.session.screen, active.session.preset) { screen, preset -> screen to preset }
+                    .collect { loadDisplays(showSpinner = false) }
             }
-            _uiState.update { it.copy(displays = displayItems, isRefreshing = false) }
+        }
+    }
+
+    fun loadDisplays(showSpinner: Boolean = true) {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            if (showSpinner) _uiState.update { it.copy(isRefreshing = true) }
+            val displayItems = withContext(Dispatchers.IO) {
+                runCatching {
+                    val manager = deviceManager.getDisplayManager()
+                    manager.displays.map { info ->
+                        DisplayItem(info.displayId, info.name, info.uniqueId,
+                            info.logicalWidth, info.logicalHeight, info.logicalDensityDpi,
+                            manager.isMyDisplay(info.displayId))
+                    }
+                }.getOrNull()
+            }
+            _uiState.update { it.copy(displays = displayItems ?: it.displays, isRefreshing = false) }
         }
     }
 
@@ -56,9 +71,20 @@ class ScreenListViewModel(private val deviceManager: DeviceManager) : ViewModel(
         }
     }
 
-    fun release(displayId: Int) {
+    fun release(display: DisplayItem) {
         viewModelScope.launch {
-            deviceManager.getDisplayManager().release(displayId)
+            withContext(Dispatchers.IO) {
+                val session = DotShareController.active.value?.session
+                if (session?.releaseFromScreenManager(display.displayId, display.uniqueId) == null) {
+                    runCatching {
+                        val manager = deviceManager.getDisplayManager()
+                        if (display.uniqueId != null && manager.isMyDisplay(display.displayId) &&
+                            manager.getDisplayInfo(display.displayId).uniqueId == display.uniqueId) {
+                            manager.release(display.displayId)
+                        }
+                    }
+                }
+            }
             loadDisplays()
         }
     }

@@ -1,5 +1,7 @@
 package com.rosan.ruto.ui.compose
 
+import com.rosan.ruto.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -92,6 +94,9 @@ fun ScreenListScreen(navController: NavController, insets: WindowInsets) {
     LaunchedEffect(Unit) {
         viewModel.loadDisplays()
     }
+    LaunchedEffect(uiState.displays) {
+        selectedDisplayIds = selectedDisplayIds intersect uiState.displays.map { it.displayId }.toSet()
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -117,19 +122,19 @@ fun ScreenListScreen(navController: NavController, insets: WindowInsets) {
                                     }.using(SizeTransform(clip = false))
                                 }, label = "TextPushAnimation"
                             ) { targetSize ->
-                                Text(text = "$targetSize selected")
+                                Text(text = stringResource(R.string.ruto_selected, targetSize))
                             }
                         },
                         navigationIcon = {
                             IconButton(onClick = { selectedDisplayIds = emptySet() }) {
-                                Icon(Icons.Default.Close, contentDescription = "Close")
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.ruto_close))
                             }
                         },
                         actions = {
                             IconButton(onClick = {
                                 selectedDisplayIds = uiState.displays.map { it.displayId }.toSet()
                             }) {
-                                Icon(Icons.Default.SelectAll, contentDescription = "Select All")
+                                Icon(Icons.Default.SelectAll, contentDescription = stringResource(R.string.ruto_select_all))
                             }
                         }
                     )
@@ -138,11 +143,11 @@ fun ScreenListScreen(navController: NavController, insets: WindowInsets) {
                         title = {
                             Column {
                                 Text(
-                                    "Screens",
+                                    stringResource(R.string.ruto_screens),
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    "View and capture device screens",
+                                    stringResource(R.string.ruto_screens_sub),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Normal
@@ -152,7 +157,7 @@ fun ScreenListScreen(navController: NavController, insets: WindowInsets) {
                         navigationIcon = {
                             IconButton(onClick = { navController.popBackStack() }) {
                                 Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back"
+                                    Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.ruto_back)
                                 )
                             }
                         },
@@ -182,7 +187,7 @@ fun ScreenListScreen(navController: NavController, insets: WindowInsets) {
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     ) {
-                        Icon(Icons.Default.Visibility, contentDescription = "Preview Selected")
+                        Icon(Icons.Default.Visibility, contentDescription = stringResource(R.string.ruto_preview_selected))
                     }
                 }
                 FloatingActionButton(
@@ -190,7 +195,7 @@ fun ScreenListScreen(navController: NavController, insets: WindowInsets) {
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Create Screen")
+                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.ruto_create_screen))
                 }
             }
         },
@@ -240,13 +245,13 @@ fun ScreenListScreen(navController: NavController, insets: WindowInsets) {
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            "No screens found",
+                            stringResource(R.string.ruto_no_screens),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            "Pull down to refresh or add a virtual screen",
+                            stringResource(R.string.ruto_refresh_screens),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
@@ -267,7 +272,7 @@ fun ScreenListScreen(navController: NavController, insets: WindowInsets) {
                                 ScreenListItem(
                                     display = display,
                                     isSelected = display.displayId in selectedDisplayIds,
-                                    onDelete = { viewModel.release(display.displayId) },
+                                    onDelete = { viewModel.release(display) },
                                     onPreview = { navigateToMultiTask(listOf(display.displayId)) },
                                     onClick = {
                                         if (isInSelectionMode) {

@@ -1,5 +1,6 @@
 package com.rosan.ruto.ruto.observer
 
+import com.rosan.ruto.R
 import android.content.Context
 import android.util.Log
 import com.rosan.installer.ext.util.toast
@@ -130,12 +131,12 @@ class RutoAiTasker(
         val response = message.content
         val parsed = GLMCommandParser.parse(response)
         if (parsed !is GLMCommandParser.Status.Completed) {
-            messageDao.addText(conversation.id, "错误，返回未按照要求格式。")
+            messageDao.addText(conversation.id, context.getString(R.string.ruto_task_format_error))
             conversationDao.updateStatus(conversation.id, ConversationStatus.WAITING)
             return
         }
         if (parsed.command.mapping == "finish") {
-            context.toast("已完成：" + conversation.name)
+            context.toast(context.getString(R.string.ruto_task_complete, conversation.name))
             return
         }
         val runtime = DefaultRutoRuntime(deviceManager, displayId)
@@ -145,7 +146,7 @@ class RutoAiTasker(
             processAiCaptureRequest(displayId, conversation)
         } catch (e: Exception) {
             e.printStackTrace()
-            messageDao.addText(conversation.id, "错误，返回未按照要求格式。")
+            messageDao.addText(conversation.id, context.getString(R.string.ruto_task_format_error))
             conversationDao.updateStatus(conversation.id, ConversationStatus.WAITING)
         }
     }

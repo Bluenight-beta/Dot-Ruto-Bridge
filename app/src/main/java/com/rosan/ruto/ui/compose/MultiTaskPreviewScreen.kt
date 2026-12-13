@@ -1,5 +1,6 @@
 package com.rosan.ruto.ui.compose
 
+import com.rosan.ruto.R
 import android.app.Activity
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
@@ -60,7 +61,11 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun MultiTaskPreviewScreen(navController: NavController, displayIds: List<Int>) {
+fun MultiTaskPreviewScreen(
+    navController: NavController,
+    displayIds: List<Int>,
+    onExit: () -> Unit = { navController.popBackStack() }
+) {
     val viewModel: MultiTaskPreviewViewModel = koinViewModel { parametersOf(displayIds) }
     val displaySizes by viewModel.displaySizes.collectAsState()
     val view = LocalView.current
@@ -157,21 +162,21 @@ fun MultiTaskPreviewScreen(navController: NavController, displayIds: List<Int>) 
 
         FloatingActionMenu(
             subButtons = listOf(
-                Icons.AutoMirrored.Filled.ArrowBack to "Back",
-                Icons.Filled.Apps to "Select App",
-                (if (isDragMode) Icons.Filled.TouchApp else Icons.Filled.PanTool) to "Toggle Mode",
-                Icons.Filled.Close to "Close"
+                Icons.AutoMirrored.Filled.ArrowBack to R.string.ruto_back,
+                Icons.Filled.Apps to R.string.ruto_select_app,
+                (if (isDragMode) Icons.Filled.TouchApp else Icons.Filled.PanTool) to R.string.ruto_toggle_mode,
+                Icons.Filled.Close to R.string.ruto_close
             ),
             onButtonClick = { action ->
                 when (action) {
-                    "Back" -> activeDisplayId?.let { viewModel.clickBack(it) }
-                    "Select App" -> if (activeDisplayId != null) showAppPickerDialog = true
-                    "Toggle Mode" -> isDragMode = !isDragMode
-                    "Close" -> navController.popBackStack()
+                    R.string.ruto_back -> activeDisplayId?.let { viewModel.clickBack(it) }
+                    R.string.ruto_select_app -> if (activeDisplayId != null) showAppPickerDialog = true
+                    R.string.ruto_toggle_mode -> isDragMode = !isDragMode
+                    R.string.ruto_close -> onExit()
                 }
             },
             onButtonLongClick = {},
-            isButtonEnabled = { action -> if (action == "Close" || action == "Toggle Mode") true else activeDisplayId != null },
+            isButtonEnabled = { action -> if (action == R.string.ruto_close || action == R.string.ruto_toggle_mode) true else activeDisplayId != null },
             screenWidth = screenWidthPx,
             screenHeight = screenHeightPx
         )

@@ -1,5 +1,7 @@
 package com.rosan.ruto.ui.compose
 
+import com.rosan.ruto.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -80,6 +82,8 @@ private sealed interface GuideUiState {
 @Composable
 fun GuideScreen(navController: NavController, insets: PaddingValues) {
     val context = LocalContext.current
+    val terminalLabel = stringResource(R.string.ruto_provider_terminal)
+    val shizukuTerminalLabel = stringResource(R.string.ruto_provider_shizuku_terminal)
     val koinScope = currentKoinScope()
     val scope = rememberCoroutineScope()
     var uiState by remember { mutableStateOf<GuideUiState>(GuideUiState.Loading) }
@@ -105,7 +109,7 @@ fun GuideScreen(navController: NavController, insets: PaddingValues) {
                     }.onFailure { throwable ->
                         uiState = GuideUiState.PermissionNeeded(
                             provider,
-                            throwable.message ?: "Failed to connect to the permission service."
+                            throwable.message ?: context.getString(R.string.ruto_provider_failure)
                         )
                     }
                 } else {
@@ -175,7 +179,7 @@ fun GuideScreen(navController: NavController, insets: PaddingValues) {
                             )
                             Spacer(modifier = Modifier.height(24.dp))
                             Text(
-                                "Checking permissions...",
+                                stringResource(R.string.ruto_permission_check),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -189,13 +193,13 @@ fun GuideScreen(navController: NavController, insets: PaddingValues) {
                             var isShellError by remember { mutableStateOf(false) }
 
                             Text(
-                                "Welcome to Ruto",
+                                stringResource(R.string.ruto_welcome),
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                "Choose how you want to grant permissions",
+                                stringResource(R.string.ruto_grant_choice),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 8.dp, bottom = 32.dp),
@@ -237,19 +241,19 @@ fun GuideScreen(navController: NavController, insets: PaddingValues) {
                                                 Text(
                                                     text = when (provider) {
                                                         PermissionProvider.SHIZUKU -> "Shizuku"
-                                                        PermissionProvider.SHIZUKU_TERMINAL -> "Shizuku Terminal"
+                                                        PermissionProvider.SHIZUKU_TERMINAL -> shizukuTerminalLabel
                                                         PermissionProvider.ROOT -> "Root"
-                                                        PermissionProvider.TERMINAL -> "Terminal"
+                                                        PermissionProvider.TERMINAL -> terminalLabel
                                                     },
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                                 Text(
                                                     text = when (provider) {
-                                                        PermissionProvider.SHIZUKU -> "Requires Shizuku app"
-                                                        PermissionProvider.SHIZUKU_TERMINAL -> "Shizuku with terminal fallback"
-                                                        PermissionProvider.ROOT -> "Legacy root access"
-                                                        PermissionProvider.TERMINAL -> "Manual shell execution"
+                                                        PermissionProvider.SHIZUKU -> stringResource(R.string.ruto_requires_shizuku)
+                                                        PermissionProvider.SHIZUKU_TERMINAL -> stringResource(R.string.ruto_shizuku_fallback)
+                                                        PermissionProvider.ROOT -> stringResource(R.string.ruto_root_hint)
+                                                        PermissionProvider.TERMINAL -> stringResource(R.string.ruto_terminal_hint)
                                                     },
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
@@ -270,7 +274,7 @@ fun GuideScreen(navController: NavController, insets: PaddingValues) {
                                     OutlinedTextField(
                                         value = shell,
                                         onValueChange = { shell = it; isShellError = false },
-                                        label = { Text("Shell Path") },
+                                        label = { Text(stringResource(R.string.ruto_shell_path)) },
                                         isError = isShellError,
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(12.dp),
@@ -297,24 +301,24 @@ fun GuideScreen(navController: NavController, insets: PaddingValues) {
                                 },
                                 enabled = selectedProvider != null
                             ) {
-                                Text("Continue", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.ruto_continue), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
                         is GuideUiState.PermissionNeeded -> {
                             Icon(
                                 imageVector = Icons.TwoTone.ErrorOutline,
-                                contentDescription = "Error",
+                                contentDescription = stringResource(R.string.ruto_error),
                                 modifier = Modifier.size(100.dp),
                                 tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
                             )
                             Spacer(modifier = Modifier.height(24.dp))
                             Text(
                                 text = when (state.provider) {
-                                    PermissionProvider.SHIZUKU -> "Shizuku Service Needed"
-                                    PermissionProvider.SHIZUKU_TERMINAL -> "Shizuku Terminal Needed"
-                                    PermissionProvider.ROOT -> "Root Access Needed"
-                                    PermissionProvider.TERMINAL -> "Terminal Config Needed"
+                                    PermissionProvider.SHIZUKU -> stringResource(R.string.ruto_shizuku_needed)
+                                    PermissionProvider.SHIZUKU_TERMINAL -> stringResource(R.string.ruto_shizuku_terminal_needed)
+                                    PermissionProvider.ROOT -> stringResource(R.string.ruto_root_needed)
+                                    PermissionProvider.TERMINAL -> stringResource(R.string.ruto_terminal_needed)
                                 },
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
@@ -340,10 +344,10 @@ fun GuideScreen(navController: NavController, insets: PaddingValues) {
                             ) {
                                 Text(
                                     text = when (state.provider) {
-                                        PermissionProvider.SHIZUKU -> "Grant Shizuku Permission"
-                                        PermissionProvider.SHIZUKU_TERMINAL -> "Grant Shizuku Permission"
-                                        PermissionProvider.ROOT -> "Grant Root Permission"
-                                        PermissionProvider.TERMINAL -> "Retry Terminal Connection"
+                                        PermissionProvider.SHIZUKU -> stringResource(R.string.ruto_grant_shizuku)
+                                        PermissionProvider.SHIZUKU_TERMINAL -> stringResource(R.string.ruto_grant_shizuku)
+                                        PermissionProvider.ROOT -> stringResource(R.string.ruto_grant_root)
+                                        PermissionProvider.TERMINAL -> stringResource(R.string.ruto_retry_terminal)
                                     },
                                     fontWeight = FontWeight.Bold
                                 )
@@ -362,23 +366,23 @@ fun GuideScreen(navController: NavController, insets: PaddingValues) {
                                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             ) {
-                                Text("Switch Provider", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.ruto_switch_provider), fontWeight = FontWeight.Bold)
                             }
                         }
 
                         is GuideUiState.PermissionGranted, is GuideUiState.NotificationPermissionGranted, is GuideUiState.AllSet -> {
                             Icon(
                                 imageVector = Icons.TwoTone.CheckCircle,
-                                contentDescription = "Success",
+                                contentDescription = stringResource(R.string.ruto_success),
                                 modifier = Modifier.size(100.dp),
                                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
                             )
                             Spacer(modifier = Modifier.height(24.dp))
                             Text(
                                 text = when (state) {
-                                    is GuideUiState.PermissionGranted -> "${state.provider.name} Ready"
-                                    is GuideUiState.NotificationPermissionGranted -> "Notifications Enabled"
-                                    else -> "All Set!"
+                                    is GuideUiState.PermissionGranted -> stringResource(R.string.ruto_permission_ready, when (state.provider) { PermissionProvider.SHIZUKU -> "Shizuku"; PermissionProvider.SHIZUKU_TERMINAL -> shizukuTerminalLabel; PermissionProvider.ROOT -> "Root"; PermissionProvider.TERMINAL -> terminalLabel })
+                                    is GuideUiState.NotificationPermissionGranted -> stringResource(R.string.ruto_notifications_enabled)
+                                    else -> stringResource(R.string.ruto_all_set)
                                 },
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
@@ -386,7 +390,7 @@ fun GuideScreen(navController: NavController, insets: PaddingValues) {
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "Permission has been successfully granted.",
+                                text = stringResource(R.string.ruto_granted),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -396,20 +400,20 @@ fun GuideScreen(navController: NavController, insets: PaddingValues) {
                         is GuideUiState.NotificationPermissionNeeded -> {
                             Icon(
                                 imageVector = Icons.TwoTone.Notifications,
-                                contentDescription = "Notifications",
+                                contentDescription = stringResource(R.string.ruto_notifications),
                                 modifier = Modifier.size(100.dp),
                                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
                             )
                             Spacer(modifier = Modifier.height(24.dp))
                             Text(
-                                text = "Notifications",
+                                text = stringResource(R.string.ruto_notifications),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "Enable notifications to keep the service running smoothly.",
+                                text = stringResource(R.string.ruto_notifications_hint),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 24.dp),
@@ -423,7 +427,7 @@ fun GuideScreen(navController: NavController, insets: PaddingValues) {
                                 shape = RoundedCornerShape(16.dp),
                                 onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                             ) {
-                                Text("Enable Notifications", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.ruto_enable_notifications), fontWeight = FontWeight.Bold)
                             }
                         }
 

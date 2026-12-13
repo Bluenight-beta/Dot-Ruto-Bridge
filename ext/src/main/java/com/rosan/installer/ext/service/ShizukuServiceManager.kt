@@ -45,6 +45,9 @@ class ShizukuServiceManager(context: Context) : ServiceManager, KoinComponent {
         }
     }
 
+    override fun peekConnected(): Boolean =
+        Shizuku.pingBinder() && Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
+
     override suspend fun ensureConnected() {
         requireShizuku { }
     }

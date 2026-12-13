@@ -1,5 +1,7 @@
 package com.rosan.ruto.ui.compose.screen_preview
 
+import com.rosan.ruto.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
@@ -32,10 +34,10 @@ import kotlin.math.roundToInt
 
 @Composable
 fun FloatingActionMenu(
-    subButtons: List<Pair<ImageVector, String>>,
-    onButtonClick: (String) -> Unit,
-    onButtonLongClick: (String) -> Unit,
-    isButtonEnabled: (String) -> Boolean,
+    subButtons: List<Pair<ImageVector, Int>>,
+    onButtonClick: (Int) -> Unit,
+    onButtonLongClick: (Int) -> Unit,
+    isButtonEnabled: (Int) -> Boolean,
     screenWidth: Float,
     screenHeight: Float,
     // --- 强制闲置参数：为 true 时立即飞向边缘并锁定 ---
@@ -173,6 +175,7 @@ fun FloatingActionMenu(
             val buttonName = pair.second
             RadialButton(
                 icon = pair.first,
+                contentDescription = stringResource(buttonName),
                 progress = progress,
                 angle = angle,
                 radius = radius,
@@ -204,7 +207,7 @@ fun FloatingActionMenu(
                     scaleY = scale
                 }
         ) {
-            Icon(Icons.Filled.Menu, null, modifier = Modifier.rotate(rotationFab))
+            Icon(Icons.Filled.Menu, stringResource(R.string.ruto_display_actions), modifier = Modifier.rotate(rotationFab))
         }
     }
 }

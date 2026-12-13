@@ -64,6 +64,10 @@ class ShizukuTerminalServiceManager(private val context: Context) :
         }
     }
 
+    override fun peekConnected(): Boolean =
+        Shizuku.pingBinder() && Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            terminalLoader.peek()?.initialized() == true
+
     override suspend fun ensureConnected() {
         terminalLoader.get().init(context)
     }

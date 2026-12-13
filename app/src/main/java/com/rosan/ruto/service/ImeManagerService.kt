@@ -8,6 +8,9 @@ import androidx.annotation.Keep
 import com.rosan.installer.ext.service.ServiceManager
 import com.rosan.installer.ext.util.IInputMethodManagerUtil
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 class ImeManagerService @Keep constructor(
     private val context: Context,
@@ -75,6 +78,47 @@ class ImeManagerService @Keep constructor(
     override fun text(text: String) {
         requireIme {
             it.text(text)
+        }
+    }
+
+    internal suspend fun textOnDisplay(
+        displayId: Int, kind: String, text: String, stillAllowed: () -> Boolean
+    ): Boolean {
+        if (!stillAllowed()) return false
+        val switched = getCurrentImeId() != myImeId
+        try {
+            if (switched) readyInput()
+            // Existing Ruto distinguishes a single commit, paced typing and clearing.
+            // Keep paced input on the same editor connection for the whole call.
+            val parts = when (kind) {
+                "insert" -> listOf(text)
+                "type" -> text.codePoints().toArray().map { String(Character.toChars(it)) }
+                "clear" -> listOf(null)
+                else -> return false
+            }
+            if (parts.isEmpty()) return false
+            var editor: android.view.inputmethod.InputConnection? = null
+            for (part in parts) {
+                if (editor != null) delay(50)
+                var accepted = false
+                for (attempt in 0 until if (switched && editor == null) 20 else 1) {
+                    if (!stillAllowed()) return false
+                    val result = if (getCurrentImeId() == myImeId) withContext(Dispatchers.Main) {
+                        if (stillAllowed()) MyInputMethodService.INSTANCE?.commitOnDisplay(displayId, part, editor) else null
+                    } else null
+                    if (result != null) {
+                        if (!result.second) return false
+                        editor = result.first
+                        accepted = true
+                        break
+                    }
+                    delay(50)
+                }
+                if (!accepted) return false
+            }
+            return true
+        } finally {
+            if (switched && getCurrentImeId() == myImeId) finishInput()
         }
     }
 

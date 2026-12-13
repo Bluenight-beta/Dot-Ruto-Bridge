@@ -28,6 +28,7 @@ import kotlin.math.sin
 @Composable
 fun RadialButton(
     icon: ImageVector,
+    contentDescription: String,
     progress: Float,
     angle: Float,
     radius: Float,
@@ -64,7 +65,7 @@ fun RadialButton(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
+                contentDescription = contentDescription,
                 tint = iconTint,
                 modifier = Modifier.size(24.dp)
             )

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="dot-launcher-menu"
+        android:enabled="true"
+        android:icon="@drawable/ic_dot_launcher_shortcut"
+        android:shortcutShortLabel="@string/dot_launcher_short"
+        android:shortcutLongLabel="@string/dot_launcher_long">
+        <intent
+            android:action="com.rosan.ruto.dotbridge.OPEN_DOT"
+            android:targetPackage="com.rosan.ruto.dotbridge"
+            android:targetClass="com.rosan.ruto.ui.activity.MainActivity" />
+    </shortcut>
+</shortcuts>

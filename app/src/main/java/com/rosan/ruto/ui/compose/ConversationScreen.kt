@@ -1,5 +1,7 @@
 package com.rosan.ruto.ui.compose
 
+import com.rosan.ruto.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -140,13 +142,13 @@ fun ConversationScreen(navController: NavController, insets: WindowInsets, conve
                 title = {
                     Column {
                         Text(
-                            if (isInSelectionMode) "${selectedMessages.size} selected" else "Conversation",
+                            if (isInSelectionMode) stringResource(R.string.ruto_selected, selectedMessages.size) else stringResource(R.string.ruto_conversation),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         if (!isInSelectionMode) {
                             Text(
-                                "AI Assistant is ready",
+                                stringResource(R.string.ruto_assistant_ready),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -273,7 +275,7 @@ fun ConversationFloatingBar(
                 value = text,
                 onValueChange = { text = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Ask anything...", style = MaterialTheme.typography.bodyMedium) },
+                placeholder = { Text(stringResource(R.string.ruto_ask_anything), style = MaterialTheme.typography.bodyMedium) },
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -461,10 +463,10 @@ fun MessageBubble(
 
             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                 DropdownMenuItem(
-                    text = { Text("Delete") },
+                    text = { Text(stringResource(R.string.ruto_delete)) },
                     onClick = { onDelete(); showMenu = false })
                 DropdownMenuItem(
-                    text = { Text("Select") },
+                    text = { Text(stringResource(R.string.ruto_select)) },
                     onClick = { onEnterSelectionMode(); showMenu = false })
             }
             AnimatedVisibility(

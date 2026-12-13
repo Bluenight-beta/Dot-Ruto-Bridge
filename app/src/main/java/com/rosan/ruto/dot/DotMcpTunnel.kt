@@ -1,0 +1,362 @@
+package com.rosan.ruto.dot
+
+import android.os.SystemClock
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.URL
+import java.time.OffsetDateTime
+import java.util.UUID
+import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Experimental, one-share transport. No inbound port, persistent key, or generic command tool.
+ *
+ * Wire reference: zephyr7030/DroidBridge 0.5.9 (e070a70), runtime/src/tunnel.rs.
+ * This Kotlin client intentionally implements only the stateless, scoped secondary-display subset.
+ * It is not the official OpenAI client; platform interoperability must be tested.
+ */
+internal class DotMcpTunnel {
+    enum class Status { OFF, CONNECTING, READY, ERROR }
+    val status = MutableStateFlow(Status.OFF)
+    @Volatile private var active: Worker? = null
+
+    companion object {
+        fun validCredentials(id: String, secret: String) =
+            id.matches(Regex("tunnel_[a-z0-9]{32}")) &&
+                secret.matches(Regex("[A-Za-z0-9_-]{16,512}"))
+    }
+
+    @Synchronized fun start(
+        id: String, secret: String, shareActive: () -> Boolean, captureSecondary: () -> ByteArray?,
+        observeSecondary: () -> ByteArray?,
+        createDisplay: (() -> Boolean)?, releaseDisplay: (() -> Boolean)?,
+        launchApp: ((String) -> Boolean)?, prepareApp: ((String, () -> Boolean) -> Boolean)?, sendGesture: ((String, String, Int, Int, Int, Int, () -> Boolean) -> Boolean)?,
+        sendText: ((String, String, String, () -> Boolean) -> Boolean)?,
+        navigate: ((String, String, () -> Boolean) -> Boolean)?,
+        onFrame: () -> Unit
+    ): Boolean {
+        if (active != null || !shareActive() || !validCredentials(id, secret)) return false
+        val worker = Worker(id, secret, shareActive, captureSecondary, observeSecondary, createDisplay, releaseDisplay, launchApp, prepareApp, sendGesture, sendText, navigate, onFrame)
+        active = worker
+        status.value = Status.CONNECTING
+        Thread({ worker.run() }, "DotMcpTunnel").apply { isDaemon = true; start() }
+        return true
+    }
+
+    @Synchronized fun stop() {
+        val old = active
+        active = null  // Invalidate first; an in-flight capture cannot submit after this.
+        status.value = Status.OFF
+        old?.disconnect()
+    }
+
+    @Synchronized private fun update(worker: Worker, state: Status, finished: Boolean = false) {
+        if (active !== worker) return
+        status.value = state
+        if (finished) active = null
+    }
+
+    private inner class Worker(
+        private val id: String, private val secret: String, private val shareActive: () -> Boolean,
+        private val capture: () -> ByteArray?, private val observe: () -> ByteArray?,
+        private val createDisplay: (() -> Boolean)?, private val releaseDisplay: (() -> Boolean)?,
+        private val launchApp: ((String) -> Boolean)?,
+        private val prepareApp: ((String, () -> Boolean) -> Boolean)?,
+        private val sendGesture: ((String, String, Int, Int, Int, Int, () -> Boolean) -> Boolean)?,
+        private val sendText: ((String, String, String, () -> Boolean) -> Boolean)?,
+        private val navigate: ((String, String, () -> Boolean) -> Boolean)?,
+        private val onFrame: () -> Unit
+    ) {
+        private val deadline = SystemClock.elapsedRealtime() + 10 * 60_000L
+        private val instance = UUID.randomUUID().toString()
+        private val attemptedActions = linkedMapOf<String, Long>()
+        private fun acceptAction(id: String): Boolean {
+            val now = SystemClock.elapsedRealtime()
+            attemptedActions.entries.removeAll { now - it.value > 90_000L }
+            if (id in attemptedActions || attemptedActions.size >= 512) return false
+            attemptedActions[id] = now
+            return true
+        }
+        @Volatile private var connection: HttpsURLConnection? = null
+        fun disconnect() { connection?.disconnect() }
+        private fun allowed() = active === this && shareActive() && SystemClock.elapsedRealtime() < deadline
+
+        fun run() {
+            var failed = false
+            var retryMs = 1_000L
+            try {
+                while (allowed()) {
+                    try {
+                        val (code, body) = request("/poll?limit=1&timeout_ms=12000")
+                        if (code !in listOf(200, 204)) {
+                            if (code != 429 && code !in 500..599) { failed = true; break }
+                            throw IOException("Tunnel temporarily unavailable")
+                        }
+                        update(this, Status.READY)
+                        retryMs = 1_000L
+                        if (code == 200) {
+                            val commands = JSONObject(body).optJSONArray("commands") ?: continue
+                            for (i in 0 until commands.length().coerceAtMost(1)) {
+                                if (allowed()) commands.optJSONObject(i)?.let(::handle)
+                            }
+                        }
+                    } catch (_: IOException) {
+                        if (!allowed()) break
+                        update(this, Status.CONNECTING)
+                        Thread.sleep(retryMs)
+                        retryMs = (retryMs * 2).coerceAtMost(15_000L)
+                    }
+                }
+            } catch (_: Exception) {
+                failed = allowed()
+            } finally {
+                disconnect()
+                update(this, if (failed) Status.ERROR else Status.OFF, finished = true)
+            }
+        }
+
+        private fun handle(command: JSONObject) {
+            val requestId = command.optString("request_id")
+            val shard = command.optString("shard_token")
+            if (requestId.isEmpty() || requestId.length > 512 ||
+                !shard.matches(Regex("[!-~]{1,4096}")) ||
+                command.optString("channel", "main") != "main"
+            ) return
+            // Fail closed on malformed or stale work and never replay a tool call.
+            val created = runCatching { OffsetDateTime.parse(command.optString("created_at")).toInstant().toEpochMilli() }
+                .getOrNull() ?: return
+            if (System.currentTimeMillis() - created !in -30_000L..45_000L) return
+            val envelope = JSONObject().put("request_id", requestId).put("channel", "main")
+            if (command.optString("command_type") == "session_termination") {
+                request("/response", envelope.put("resp_code", 405)
+                    .put("resp_type", "session_termination_response"), shard)
+                return
+            }
+            if (command.optString("command_type") != "jsonrpc") return
+            val rpc = command.optJSONObject("jsonrpc") ?: return
+            if (rpc.optString("jsonrpc") != "2.0") return
+            val method = rpc.optString("method")
+            if (!rpc.has("id")) {
+                request("/response", envelope.put("resp_code", 202).put("resp_type", "notify_ack"), shard)
+                return
+            }
+            val rpcId = rpc.opt("id") ?: return
+            if (rpcId !is String && rpcId !is Int && rpcId !is Long) return
+            val result = JSONObject().put("jsonrpc", "2.0").put("id", rpcId)
+            val args = rpc.optJSONObject("params")
+            val payload = when (method) {
+                "initialize" -> JSONObject()
+                    .put("protocolVersion", args?.optString("protocolVersion")?.takeIf {
+                        it in setOf("2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26")
+                    } ?: "2025-11-25")
+                    .put("capabilities", JSONObject().put("tools", JSONObject()))
+                    .put("serverInfo", JSONObject().put("name", "ruto-dot-secondary").put("version", "0.1.0"))
+                "ping" -> JSONObject()
+                "tools/list" -> JSONObject().put("tools", JSONArray()
+                    .put(tool("read_secondary_screen", "Read one fresh frame from the already shared secondary display."))
+                    .put(tool("observe_secondary_screen", "Read the shared secondary screenshot and matching accessibility nodes if available."))
+                    .put(tool("create_secondary_screen", "Create the single temporary secondary display for this share, only if the phone owner allowed it. Does not launch apps.", false))
+                    .put(tool("release_secondary_screen", "Close only the temporary secondary display created for this share, only if the phone owner allowed it.", false, true))
+                    .put(tool("launch_secondary_app", "Launch an installed app by exact Android package name on the shared secondary display when control is allowed. Read the screen to verify.", readOnly = false, idempotent = false,
+                        properties = JSONObject().put("package_name", JSONObject().put("type", "string")), required = listOf("package_name")))
+                    .put(tool("prepare_secondary_app", "Create or reuse this share’s temporary secondary display, then open one installed app specified by its exact Android package name. No tapping, additional apps, or other display.", readOnly = false, idempotent = false,
+                        properties = JSONObject().put("package_name", JSONObject().put("type", "string")), required = listOf("package_name")))
+                    .put(tool("gesture_secondary_screen", "Tap, double-tap, long-press or swipe on the shared secondary display using a single-use frame_id and pixel coordinates from observe_secondary_screen. Read again to verify.", readOnly = false, idempotent = false,
+                        properties = JSONObject().put("frame_id", JSONObject().put("type", "string"))
+                            .put("kind", JSONObject().put("type", "string").put("enum", JSONArray(listOf("tap", "double_tap", "long_press", "swipe"))))
+                            .also { fields -> listOf("x", "y", "end_x", "end_y").forEach { fields.put(it, JSONObject().put("type", "integer").put("minimum", 0)) } },
+                        required = listOf("frame_id", "kind", "x", "y")))
+                    .put(tool("navigate_secondary_screen", "Go back or return to Home on the shared secondary display. Requires a fresh frame_id.", readOnly = false, idempotent = false,
+                        properties = JSONObject().put("frame_id", JSONObject().put("type", "string"))
+                            .put("kind", JSONObject().put("type", "string").put("enum", JSONArray(listOf("back", "home")))),
+                        required = listOf("frame_id", "kind")))
+                    .put(tool("type_secondary_text", "Insert, type character by character, or clear text in the focused field of the shared secondary display. Supports Unicode. Requires a fresh frame_id. Does not press Enter or tap Send.", readOnly = false, idempotent = false,
+                        properties = JSONObject().put("frame_id", JSONObject().put("type", "string"))
+                            .put("kind", JSONObject().put("type", "string").put("enum", JSONArray(listOf("insert", "type", "clear"))))
+                            .put("text", JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 2000)),
+                        required = listOf("frame_id", "kind")))
+                    .put(tool("wait_secondary_screen", "Wait briefly for the shared screen to settle without sending input. Accepts 1 to 5 seconds.",
+                        properties = JSONObject().put("seconds", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 5)),
+                        required = listOf("seconds"))))
+
+                "tools/call" -> {
+                    val inputs = args?.opt("arguments")
+                    val name = args?.optString("name")
+                    if (name == "launch_secondary_app" || name == "prepare_secondary_app") {
+                        val prepare = name == "prepare_secondary_app"
+                        val pkg = (inputs as? JSONObject)?.takeIf { it.length() == 1 }?.opt("package_name") as? String
+                        val available = if (prepare) prepareApp != null else launchApp != null
+                        if (!available) toolError(if (prepare)
+                            "This share does not allow both temporary-display management and app control. No display was changed."
+                            else "Secondary-display control is not allowed for this share.")
+                        else if (pkg == null || pkg.length > 200 || !pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")))
+                            toolError("Provide one exact installed Android package name.")
+                        else if (!allowed()) return
+                        else if (!acceptAction(requestId)) toolError("This launch was already handled or rate-limited; read the screen before retrying.")
+                        else if (!runCatching {
+                            if (prepare) prepareApp?.invoke(pkg, ::allowed) == true else launchApp?.invoke(pkg) == true
+                        }.getOrDefault(false))
+                            toolError("Android did not accept preparation or launch on the shared secondary display. No other display was requested.")
+                        else toolText("Launch requested on the shared secondary display. Read it to verify.")
+                    } else if (name == "wait_secondary_screen") {
+                        val box = inputs as? JSONObject
+                        val seconds = box?.opt("seconds") as? Int
+                        if (box?.length() != 1 || seconds == null || seconds !in 1..5) toolError("Specify 1 to 5 seconds.")
+                        else {
+                            repeat(seconds * 10) {
+                                if (!allowed()) return
+                                Thread.sleep(100)
+                            }
+                            toolText("Wait completed. No input sent.")
+                        }
+                    } else if (name == "navigate_secondary_screen" || name == "type_secondary_text") {
+                        val navigation = name == "navigate_secondary_screen"
+                        val box = inputs as? JSONObject
+                        val frame = box?.opt("frame_id") as? String
+                        val kind = box?.opt("kind") as? String
+                        val text = box?.opt("text") as? String
+                        val valid = when {
+                            navigation -> box?.length() == 2 && kind in setOf("back", "home")
+                            kind == "clear" -> box?.length() == 2
+                            kind == "insert" || kind == "type" -> box?.length() == 3 && !text.isNullOrEmpty() &&
+                                text.length <= (if (kind == "type") 120 else 2000) && text.none { it.isISOControl() && it != '\n' }
+                            else -> false
+                        }
+                        if (if (navigation) navigate == null else sendText == null)
+                            toolError("Secondary-display control is not allowed for this share.")
+                        else if (frame?.length != 36 || kind == null || !valid)
+                            toolError("Provide a fresh frame ID and a valid action. Paced typing supports up to 120 characters; insert supports up to 2000.")
+                        else if (!allowed()) return
+                        else if (!acceptAction(requestId)) toolError("This input was already handled or rate-limited; read the screen again.")
+                        else if (!runCatching {
+                            if (navigation) navigate?.invoke(frame, kind, ::allowed) == true
+                            else sendText?.invoke(frame, kind, text.orEmpty(), ::allowed) == true
+                        }.getOrDefault(false))
+                            toolError("The action did not complete on the shared display. Read it again before retrying.")
+                        else toolText("Action submitted to the shared display. Read it again to verify.")
+                    } else if (name == "gesture_secondary_screen") {
+                        val box = inputs as? JSONObject
+                        val kind = box?.opt("kind") as? String
+                        val frame = box?.opt("frame_id") as? String
+                        val x = box?.opt("x") as? Int
+                        val y = box?.opt("y") as? Int
+                        val ex = if (kind != "swipe") x else box?.opt("end_x") as? Int
+                        val ey = if (kind != "swipe") y else box?.opt("end_y") as? Int
+                        val action = sendGesture
+                        if (action == null) toolError("Secondary-display control is not allowed for this share.")
+                        else if (box == null || frame == null || frame.length != 36 || x == null || y == null ||
+                            ex == null || ey == null || (kind == null || kind !in setOf("tap", "double_tap", "long_press", "swipe")) ||
+                            box.length() != (if (kind == "swipe") 6 else 4))
+                            toolError("Provide a fresh frame ID, gesture kind and integer pixel coordinates.")
+                        else if (!allowed()) return
+                        else if (!acceptAction(requestId)) toolError("This gesture was already handled or rate-limited; read the screen again.")
+                        else if (!runCatching { action(frame, kind, x, y, ex, ey, ::allowed) }.getOrDefault(false))
+                            toolError("Gesture not accepted. Read a fresh frame and use its bounds.")
+                        else toolText("Gesture submitted on the secondary display. Read it again to verify.")
+                    } else if (inputs != null && (inputs !is JSONObject || inputs.length() != 0)) {
+                        toolError("This tool does not accept parameters.")
+                    } else if (name == "create_secondary_screen" || name == "release_secondary_screen") {
+                        val creating = name == "create_secondary_screen"
+                        val action = if (creating) createDisplay else releaseDisplay
+                        if (action == null) toolError("The phone owner did not allow management of a temporary secondary display for this share.")
+                        else if (!allowed()) return
+                        else if (!runCatching(action).getOrDefault(false)) toolError("The temporary secondary display could not be changed.")
+                        else toolText(if (creating) "The temporary secondary display is ready." else "No temporary secondary display remains for this share.")
+                    } else if (name !in setOf("read_secondary_screen", "observe_secondary_screen")) {
+                        toolError("Unknown secondary-display tool.")
+                    } else {
+                        val combined = name == "observe_secondary_screen"
+                        val packet = if (combined && allowed()) runCatching {
+                            val bytes = observe() ?: return@runCatching null
+                            if (bytes.size > 5_500_000) return@runCatching null
+                            JSONObject(String(bytes, Charsets.UTF_8))
+                        }.getOrNull() else null
+                        val encoded = if (combined) packet?.remove("jpeg_base64") as? String
+                        else if (allowed()) runCatching(capture).getOrNull()
+                            ?.takeIf { it.size <= 4_000_000 }?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+                        else null
+                        if (encoded.isNullOrEmpty() || encoded.length > 5_333_336)
+                            toolError("No shared secondary-screen frame is available.")
+                        else {
+                            if (!allowed()) return
+                            onFrame()
+                            val content = JSONArray().put(JSONObject().put("type", "image")
+                                .put("mimeType", "image/jpeg").put("data", encoded))
+                            packet?.let { content.put(JSONObject().put("type", "text").put("text", it.toString())) }
+                            JSONObject().put("content", content)
+                        }
+                    }
+                }
+                else -> null
+            }
+            if (payload == null) result.put("error", JSONObject().put("code", -32601).put("message", "Method not found"))
+            else result.put("result", payload)
+            if (!allowed()) return
+            request("/response", envelope.put("resp_code", 200).put("resp_type", "jsonrpc_response")
+                .put("resp_headers", JSONObject().put("Content-Type", JSONArray().put("application/json")))
+                .put("resp_json", result), shard)
+        }
+
+        private fun tool(
+            name: String, description: String, readOnly: Boolean = true, destructive: Boolean = false,
+            idempotent: Boolean = true, properties: JSONObject = JSONObject(), required: List<String> = emptyList()
+        ) = JSONObject().put("name", name).put("description", description)
+                .put("inputSchema", JSONObject().put("type", "object").put("properties", properties)
+                    .put("required", JSONArray(required)).put("additionalProperties", false))
+                .put("annotations", JSONObject().put("readOnlyHint", readOnly).put("destructiveHint", destructive).put("idempotentHint", idempotent))
+
+        private fun toolText(message: String) = JSONObject()
+            .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
+        private fun toolError(message: String) = toolText(message).put("isError", true)
+
+        private fun request(path: String, payload: JSONObject? = null, shard: String? = null): Pair<Int, String> {
+            if (!allowed()) throw IOException("Share ended")
+            // The endpoint is constant; never forward to a URL received from a tool call.
+            val next = URL("https://api.openai.com/v1/tunnels/$id$path").openConnection() as HttpsURLConnection
+            connection = next
+            try {
+                if (!allowed()) throw IOException("Share ended")
+                next.instanceFollowRedirects = false
+                next.connectTimeout = 8_000
+                next.readTimeout = 20_000
+                next.setRequestProperty("Authorization", "Bearer $secret")
+                next.setRequestProperty("Accept", "application/json")
+                next.setRequestProperty("x-tunnel-client-name", "ruto-dot-android")
+                next.setRequestProperty("x-tunnel-client-version", "0.1.0")
+                next.setRequestProperty("x-tunnel-client-wire-protocol-version", "2026-08-25")
+                next.setRequestProperty("x-tunnel-client-instance-id", instance)
+                next.setRequestProperty("x-tunnel-mcp-server-info",
+                    """{"version":2,"channels":[{"name":"main","stateless":true,"proc_affinity":true}]}""")
+                if (payload != null) {
+                    next.requestMethod = "POST"
+                    next.doOutput = true
+                    next.setRequestProperty("Content-Type", "application/json")
+                    next.setRequestProperty("x-tunnel-shard-token", requireNotNull(shard))
+                    val bytes = payload.toString().toByteArray(Charsets.UTF_8)
+                    next.setFixedLengthStreamingMode(bytes.size)
+                    next.outputStream.use { if (allowed()) it.write(bytes) else throw IOException("Share ended") }
+                }
+                val code = next.responseCode
+                if (payload != null || code != 200) return code to ""
+                val json = next.inputStream.use { input ->
+                    val buffer = ByteArray(8192)
+                    val sink = ByteArrayOutputStream()
+                    while (allowed()) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (sink.size() + count > 128_000) throw IOException("Command too large")
+                        sink.write(buffer, 0, count)
+                    }
+                    sink.toString("UTF-8")
+                }
+                return code to json
+            } finally {
+                next.disconnect()
+                connection = null
+            }
+        }
+    }
+}

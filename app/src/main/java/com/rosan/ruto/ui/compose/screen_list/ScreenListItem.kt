@@ -1,5 +1,7 @@
 package com.rosan.ruto.ui.compose.screen_list
 
+import com.rosan.ruto.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -115,7 +117,7 @@ fun ScreenListItem(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Resolution: ${display.logicalWidth}x${display.logicalHeight} (${display.logicalDensityDpi} DPI)",
+                            stringResource(R.string.ruto_resolution, display.logicalWidth, display.logicalHeight, display.logicalDensityDpi),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
@@ -136,7 +138,7 @@ fun ScreenListItem(
                                 contentColor = MaterialTheme.colorScheme.error
                             )
                         ) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete")
+                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.ruto_delete))
                         }
                     }
 
@@ -146,7 +148,7 @@ fun ScreenListItem(
                             contentColor = MaterialTheme.colorScheme.primary
                         )
                     ) {
-                        Icon(Icons.Default.Visibility, contentDescription = "Preview")
+                        Icon(Icons.Default.Visibility, contentDescription = stringResource(R.string.ruto_preview))
                     }
                 }
             }

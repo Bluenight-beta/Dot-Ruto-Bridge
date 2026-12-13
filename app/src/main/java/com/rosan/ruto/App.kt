@@ -4,7 +4,6 @@ import android.app.Application
 import android.app.Service
 import android.os.ServiceManager
 import com.rosan.ruto.di.init.appModules
-import com.rosan.ruto.service.KeepAliveService
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.startKoin
@@ -24,7 +23,5 @@ class App : Application() {
         }
         Sui.init(packageName)
 
-        // Start KeepAliveService
-        KeepAliveService.start(this)
     }
 }

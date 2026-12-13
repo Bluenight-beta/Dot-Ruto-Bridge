@@ -1,9 +1,13 @@
 package com.rosan.ruto.service
 
+import android.app.ActivityManager
 import android.app.ActivityOptions
+import android.os.Build
+import android.view.Display
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
+import android.hardware.display.DisplayManagerGlobal
 import androidx.annotation.Keep
 import androidx.core.content.getSystemService
 import com.rosan.installer.ext.util.pendingActivity
@@ -54,16 +58,36 @@ class ActivityManagerService @Keep constructor(private val context: Context) :
         startActivity(intent, displayId)
     }
 
+    override fun startDotApp(packageName: String, displayId: Int, expectedUniqueId: String): Boolean {
+        if (displayId <= Display.DEFAULT_DISPLAY || expectedUniqueId.isBlank() ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val manager = context.getSystemService<DisplayManager>() ?: return false
+        val display = manager.getDisplay(displayId)?.takeIf {
+            it.isValid && DisplayManagerGlobal.getInstance().getDisplayInfo(displayId)?.uniqueId == expectedUniqueId
+        } ?: return false
+        val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        if (intent.component?.packageName != packageName) return false
+        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+        if (context.getSystemService<ActivityManager>()?.isActivityStartAllowedOnDisplay(context, displayId, intent) != true) return false
+        if (!display.isValid || DisplayManagerGlobal.getInstance().getDisplayInfo(displayId)?.uniqueId != expectedUniqueId) return false
+        // Use the same launch plumbing as the preview; do not reuse a main-display task
+        // deliberately, or retry to display 0 if Android rejects the request.
+        launchOnDisplay(intent, display, displayId)
+        return true
+    }
+
     override fun startActivity(intent: Intent, displayId: Int) {
-        val options = ActivityOptions.makeBasic()
-        options.launchDisplayId = displayId
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        val display = context.getSystemService<DisplayManager>()!!.getDisplay(displayId)
+        launchOnDisplay(intent, display, displayId)
+    }
 
+    private fun launchOnDisplay(intent: Intent, display: Display, displayId: Int) {
+        val options = ActivityOptions.makeBasic()
+        options.launchDisplayId = displayId
         intent.pendingActivity(
-            context.createDisplayContext(
-                context.getSystemService<DisplayManager>()!!.getDisplay(displayId)
-            ),
+            context.createDisplayContext(display),
             requestCode = intent.hashCode(),
             options = options.toBundle()
         ).send()
