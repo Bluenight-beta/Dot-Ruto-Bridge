@@ -31,7 +31,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          sdkmanager "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
           bash tools/test-local.sh
           bash tools/build-debug.sh --no-daemon --max-workers=2 :app:testDebugUnitTest
           mkdir -p out
