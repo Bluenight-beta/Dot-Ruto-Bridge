@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dot-ruto-bridge",
+  "version": "1.0.0",
+  "description": "使用已授權的 Ruto MCP 連線，讀取及操作 Android 副螢幕。",
+  "license": "Apache-2.0",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Dot Ruto Bridge",
+        "shortDescription": "透過 Ruto 讀取及操作 Android 副螢幕",
+        "longDescription": "連接 Ruto 的私人 MCP 工具，在授權範圍內啟動應用程式、讀取畫面、操作介面並核對結果。須先在 Android 端啟動分享。",
+        "developerName": "Dot Ruto Bridge",
+        "category": "Productivity",
+        "capabilities": [
+          "Interactive"
+        ],
+        "logo": "./assets/dot.svg",
+        "composerIcon": "./assets/dot.svg",
+        "defaultPrompt": "請只讀取我已分享的 Android 副螢幕，概述目前畫面。"
+      }
+    }
+  }
+}

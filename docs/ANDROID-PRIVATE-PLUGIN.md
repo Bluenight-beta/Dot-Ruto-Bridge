@@ -1,6 +1,6 @@
 # Android 私人插件接入
 
-[返回 Dot Ruto Bridge 首頁](../README.md)
+[返回 Dot Ruto Bridge 首頁](../README.md) · [用 Dot 或 Codex 部署私人插件](DEPLOY-PRIVATE-PLUGIN.md)
 
 用 ChatGPT 的私人插件連到 Android 上已經內建的 MCP 工具。手機主動連出，不必重搭 MCP 伺服器、開放手機連入埠或公開部署。先準備這個分叉的 Android App，以及可使用自訂 MCP 和 Secure MCP Tunnel 的 ChatGPT 環境。
 

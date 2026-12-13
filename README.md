@@ -1,37 +1,49 @@
-# Dot Ruto Bridge
+<p align="center">
+  <img src="docs/dot-ruto-bridge/assets/dot.svg" alt="Dot Ruto Bridge" width="96" height="96">
+</p>
 
-讓 ChatGPT 在你指定的 Android 副螢幕上操作 App。你可以從手機查看進度，隨時停止分享。
+<h1 align="center">Dot Ruto Bridge</h1>
 
-**[Android 私人插件接入](docs/ANDROID-PRIVATE-PLUGIN.md)**　·　[從原始碼建置](#從原始碼建置)　·　[真機驗收清單](docs/SMOKE-TEST.md)
+<p align="center">
+  <strong>透過 MCP，讓 AI 助理在獨立的 Android 副螢幕上執行任務。</strong>
+</p>
 
-這是從 **Nothing 手機社群**的使用需求出發的非官方專案，與 Nothing 官方無關。其他品牌的 Android 裝置也可以使用，實際相容性取決於系統的多螢幕支援、權限服務和目標 App。
+<p align="center">
+  <a href="https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/releases">下載測試版</a> ·
+  <a href="docs/ANDROID-PRIVATE-PLUGIN.md">Android 私人插件接入</a> ·
+  <a href="docs/DEPLOY-PRIVATE-PLUGIN.md">用 Dot 或 Codex 部署插件</a> ·
+  <a href="LICENSE">Apache 2.0</a>
+</p>
 
-## 先用計算機試一次
+**Dot Ruto Bridge** 是基於 [Ruto-GLM](https://github.com/iamr0s/Ruto-GLM) 開發的 Android 自動化工具。它將 Ruto 的虛擬螢幕、應用程式啟動和觸控操作整合為 [Model Context Protocol（MCP）](https://modelcontextprotocol.io/) 工具，供 ChatGPT 私人插件呼叫。
 
-在 Ruto 首頁開啟「LLM 模型」，點右上角 **Dot**。連好私人插件後，可以在 ChatGPT 提出這項測試。
+你可以把一個 App 放在副螢幕上交給助理操作，繼續在主螢幕上使用手機。透過分享通知，隨時都能查看副螢幕或結束分享。
 
-> 在本次分享的臨時副螢幕開啟計算機。先確認畫面，再按一次 7，讀回結果。如果無法確認是副螢幕，就停下來。
+本專案源自 Nothing 手機社群，由社群獨立維護，與 Nothing 官方無關。其他品牌的 Android 裝置也可使用，實際相容性取決於系統的多螢幕支援、權限服務與目標 App。
 
-ChatGPT 透過 MCP 選用工具，請求和結果經 Secure MCP Tunnel 傳輸。**Android 端的 Ruto 負責檢查授權、擷取畫面和執行操作。** 副螢幕截圖與可讀取的文字會經 OpenAI 傳送，請先用不含私人資料的畫面測試。
+## 核心功能
 
-| 你在手機上做的事 | 本次分享的行為 |
-| --- | --- |
-| 選擇既有副螢幕 | 插件只能存取選中的副螢幕，無權建立或釋放螢幕。停止分享後仍保留原螢幕。 |
-| 允許管理臨時副螢幕 | 收到建立請求後，Ruto 會等到畫面可讀才回報就緒。同一次分享重連時會嘗試重用原螢幕。 |
-| 開啟「允許操作副螢幕」 | 允許在副螢幕啟動 App、點按、滑動、輸入或導覽。關閉此選項仍可讀取已分享的畫面。 |
-| 點分享通知 | 首次讀取後，點通知即可在「螢幕控制」查看唯讀預覽。 |
-| 按「停止分享」 | Ruto 會中斷隧道，讓操作憑據失效，並回收本次建立的臨時螢幕。 |
+- **副螢幕管理**　分享現有的副螢幕，或授權 Ruto 為這次任務建立臨時螢幕。Ruto 會等到畫面可讀才回報就緒，重連時優先沿用同一塊螢幕。
+- **按需讀取**　只需辨識文字或按鈕時，可以單獨讀取無障礙節點。需要視覺資訊時，才擷取單張畫面或高解析度細節。
+- **操作驗證**　開放操作權限後，助理可以啟動 App、點按、滑動、輸入文字和導覽。每次輸入都需要當前畫面的一次性憑據，Android 端會再次核對分享狀態與操作目標。
+- **預覽與停止**　首次取圖後，點分享通知即可在「螢幕控制」查看唯讀預覽。停止分享會斷開隧道、撤銷操作憑據，並回收本次建立的臨時螢幕。手動選取的螢幕會保留。
 
-副螢幕操作失敗時，MCP 工具不會向主螢幕重送操作。部分 App 仍可能由 Android 導向其他螢幕。若目標在副螢幕消失，請停止操作並核對手機。Ruto 的本機除錯另有獨立的存取方式，請勿把本機除錯資訊交給插件。
+## 快速開始
 
-## 驗證狀態
+1. 從 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/releases) 下載標有 `debug` 的測試 APK，或[從原始碼建置](#從原始碼建置)。測試版使用 Android 偵錯簽章，建議在測試裝置上使用。
+2. 啟動 [Shizuku](https://shizuku.rikka.app/guide/setup/) 並授權 Ruto。在「LLM 模型」開啟 **Dot**，設定 Secure MCP Tunnel，選擇副螢幕與操作權限，再按「開始分享」。
+3. 依[手動接入指南](docs/ANDROID-PRIVATE-PLUGIN.md)在 ChatGPT 選取同一條隧道並授權。也可將[私人插件技能範本](docs/DEPLOY-PRIVATE-PLUGIN.md)交給 Dot 或 Codex 協助設定。範本不含個人連線。
+4. 先用計算機驗證建立副螢幕、讀圖與點按，再確認停止分享後無法繼續讀取。
 
-- **已驗證**　偵錯版建置、APK 內容檢查、本機通訊、座標換算、分享生命週期與離線 MCP 測試通過。Android 14 模擬器驗證了系統拒絕後的清理、既有螢幕保護，以及測試副螢幕連續兩張不同畫面的縮放取圖。
-- **待真機驗證**　本版從 Shizuku 授權、真實隧道到 ChatGPT 點按的完整流程，第三方 App 冷啟動與跳頁，以及中階裝置的功耗、發熱和延遲。上面的計算機操作是驗收步驟。
+### 資料與權限
+
+手機主動連接 OpenAI 的隧道。MCP 負責提供工具與傳遞請求，Ruto 在 Android 上檢查授權並執行操作。ChatGPT 的工具確認與手機的分享授權分開管理。分享期間，讀取的畫面與文字會經由 OpenAI 傳輸，請避免分享敏感內容。
+
+MCP 工具只操作已授權的副螢幕，失敗時不會在主螢幕重試。部分 App 的啟動或跳頁行為由 Android 決定。若目標 App 離開副螢幕，請暫停操作並在手機上確認。
 
 ## 從原始碼建置
 
-準備 JDK 21 和 Android SDK 36，設定 `JAVA_HOME` 和 `ANDROID_HOME`，在儲存庫根目錄執行以下指令。
+準備 JDK 21 和 Android SDK 36，設定 `JAVA_HOME` 與 `ANDROID_HOME`，在儲存庫根目錄執行以下指令。
 
 ```sh
 bash tools/test-local.sh
@@ -39,14 +51,28 @@ bash tools/build-debug.sh :app:testDebugUnitTest
 python3 tools/verify-apk.py app/build/outputs/apk/debug/app-debug.apk
 ```
 
-建置產物為 `app/build/outputs/apk/debug/app-debug.apk`。依賴已快取時，建置指令可加 `--offline`。請使用這個分叉的建置版本，才能看到 Dot 連線功能。
+APK 輸出至 `app/build/outputs/apk/debug/app-debug.apk`。依賴已快取時，建置指令可加 `--offline`。
 
-開發時可從[分享設定畫面](app/src/main/java/com/rosan/ruto/ui/compose/DotBridgeDialog.kt)、[會話與取圖](app/src/main/java/com/rosan/ruto/dot/DotShareSession.kt)、[副螢幕生命週期](app/src/main/java/com/rosan/ruto/dot/DotShareState.kt)和 [MCP 工具定義](app/src/main/java/com/rosan/ruto/dot/DotMcpTunnel.kt)開始。
+開發入口包括[分享設定](app/src/main/java/com/rosan/ruto/ui/compose/DotBridgeDialog.kt)、[分享會話與取圖](app/src/main/java/com/rosan/ruto/dot/DotShareSession.kt)、[副螢幕生命週期](app/src/main/java/com/rosan/ruto/dot/DotShareState.kt)與 [MCP 工具定義](app/src/main/java/com/rosan/ruto/dot/DotMcpTunnel.kt)。
 
-## 上游、致謝與授權
+## 驗證狀態
 
-本專案以 [Ruto-GLM 的 `24e54ff`](https://github.com/iamr0s/Ruto-GLM/tree/24e54ff550719dbc1e083c41238b45255ea80e12) 為基礎，保留上游 Git 歷史。感謝 iamr0s 與上游貢獻者提供 Android 多工與虛擬螢幕框架。本分叉加入副螢幕分享、私人 MCP 連線和逐次操作驗證。
+| 環境 | 驗證範圍 |
+| --- | --- |
+| 本機測試通過 | 偵錯版建置、APK 內容檢查、本機通訊、座標換算、分享生命週期及離線 MCP 測試。 |
+| Android 14 模擬器通過 | 系統拒絕後的清理、既有螢幕保護，以及連續兩張不同畫面的縮放取圖。 |
+| 待真機驗證 | 從 Shizuku 授權、隧道連線到 ChatGPT 點按的完整流程，第三方 App 冷啟動與跳頁，以及不同裝置的功耗、發熱和延遲。 |
 
-- [上游 README](https://github.com/iamr0s/Ruto-GLM/blob/24e54ff550719dbc1e083c41238b45255ea80e12/README.md) 標示 Ruto 採用 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)。
-- 感謝 [Shizuku](https://shizuku.rikka.app/) 與 [Open-AutoGLM](https://github.com/zai-org/Open-AutoGLM)。[Ruto Phone MCP](https://github.com/iamr0s/ruto-phone-mcp) 提供早期讀圖與操作參考，[DroidBridge](https://github.com/zephyr7030/DroidBridge) 提供手機端 MCP 與出站隧道的實作參考。
-- 隨附資源的授權見 [BoutiqueBitmap9x9 字型](app/src/main/assets/licenses/BoutiqueBitmap9x9.txt)及 [Material Icons](app/src/main/assets/third-party/Material-Icons-LICENSE.txt)。
+歡迎依[真機驗收清單](docs/SMOKE-TEST.md)回報相容性問題。請附上 Android 版本、重現步驟與錯誤代碼，並移除連線資訊、憑證和私人畫面。
+
+## 致謝
+
+本專案衍生自 [Ruto-GLM](https://github.com/iamr0s/Ruto-GLM/tree/24e54ff550719dbc1e083c41238b45255ea80e12)，感謝 iamr0s 與上游貢獻者建立 Android 多工與虛擬螢幕框架。
+
+感謝 [Shizuku](https://shizuku.rikka.app/) 與 [Open-AutoGLM](https://github.com/zai-org/Open-AutoGLM) 專案。[Ruto Phone MCP](https://github.com/iamr0s/ruto-phone-mcp) 提供早期讀圖與操作的實作參考，[DroidBridge](https://github.com/zephyr7030/DroidBridge) 提供手機端 MCP 與出站隧道的設計參考。
+
+## 授權條款
+
+Dot Ruto Bridge 沿用 [Ruto-GLM 的授權](https://github.com/iamr0s/Ruto-GLM/blob/24e54ff550719dbc1e083c41238b45255ea80e12/README.md)，採用 [Apache License 2.0](LICENSE)。
+
+隨附的 [BoutiqueBitmap9x9 字型](app/src/main/assets/licenses/BoutiqueBitmap9x9.txt)與 [Material Icons](app/src/main/assets/third-party/Material-Icons-LICENSE.txt) 各自適用原授權條款。
