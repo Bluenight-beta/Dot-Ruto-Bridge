@@ -9,7 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/releases">下載測試版</a> ·
+  <a href="https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases">下載測試版</a> ·
+  <a href="docs/RELEASES.md">版本說明</a> ·
   <a href="docs/ANDROID-PRIVATE-PLUGIN.md">Android 私人插件接入</a> ·
   <a href="docs/DEPLOY-PRIVATE-PLUGIN.md">用 Dot 或 Codex 部署插件</a> ·
   <a href="LICENSE">Apache 2.0</a>
@@ -28,7 +29,7 @@
 
 ## 快速開始
 
-1. 從 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/releases) 下載標有 `debug` 的測試 APK，或[從原始碼建置](#從原始碼建置)。測試版使用 Android 偵錯簽章，建議在測試裝置上使用。
+1. 從 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases) 下載標有 `debug` 的測試 APK，或[從原始碼建置](#從原始碼建置)。測試版使用 Android 偵錯簽章，建議在測試裝置上使用。
 2. 啟動 [Shizuku](https://shizuku.rikka.app/guide/setup/) 並授權 Ruto。在「LLM 模型」開啟 **Dot**，設定 Secure MCP Tunnel，選擇副螢幕與操作權限，再按「開始分享」。
 3. 依[手動接入指南](docs/ANDROID-PRIVATE-PLUGIN.md)在 ChatGPT 選取同一條隧道並授權。也可將[私人插件技能範本](docs/DEPLOY-PRIVATE-PLUGIN.md)交給 Dot 或 Codex 協助設定。範本不含個人連線。
 4. 先用計算機驗證建立副螢幕、讀圖與點按，再確認停止分享後無法繼續讀取。
