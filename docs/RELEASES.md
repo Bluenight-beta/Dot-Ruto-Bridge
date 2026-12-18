@@ -1,48 +1,45 @@
-# 版本說明
+# 更新日誌
 
-[返回首頁](../README.md) · [下載測試版](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases) · [Beta 2](#beta-2) · [Beta 1](#beta-1)
+[專案首頁](../README.md) · [使用手冊](README.md) · [常見問題](FAQ.md) · [下載測試版](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases)
+
+| 版本 | 發布日期 | 主要變更 |
+| --- | --- | --- |
+| [Beta 2](#beta-2) | 2026-12-18 | 整合分享時效、加入通知泡泡與 App 相容模式 |
+| [Beta 1](#beta-1) | 2026-12-13 | 首次開放透過私人插件操作 Android 副螢幕 |
 
 ## 安裝與更新
 
-**Beta 2 無法直接覆蓋安裝 Beta 1。** 兩版的套件名稱都是 `com.rosan.ruto.dotbridge`，但 APK 的簽署憑證不同。解除安裝會清除本機資料。建議保留原有安裝，另用測試裝置試用新版。
-
-兩版都使用 Android 偵錯簽章並允許偵錯。請避免分享含有密碼、付款資料或其他敏感內容的畫面。
-
-| 發布頁附件 | 用途 |
-| --- | --- |
-| APK · Debug | 在 Android 測試裝置上安裝 Dot Ruto Bridge。 |
-| ZIP · Skill | 交給 Dot 或 Codex 的私人插件技能範本，含 `plugin.json`、技能、圖示與授權。已有插件可只合併技能。範本不含帳戶、憑證或 MCP 連線，仍須完成授權。 |
-| SHA256SUMS.txt | 比對同一版本的 APK 和 ZIP 校驗值。 |
-| Source code | GitHub 依版本標籤產生的原始碼。 |
+**Beta 2 無法覆蓋安裝 Beta 1。** 請先閱讀[安裝與更新指南](README.md#安裝與更新)，確認簽章限制與檔案用途。
 
 ### 首次連線
 
-1. 啟動 Shizuku 並授權應用程式。在「LLM 模型」→「Dot」設定 Secure MCP Tunnel。執行金鑰只填入手機的金鑰欄。選擇副螢幕與操作權限後，按「開始分享」。
-2. 在 ChatGPT 的私人插件設定中選取同一條隧道，依表單完成授權。手機的分享權限與 ChatGPT 的工具確認分開管理。
-3. 重新整理工具清單，用計算機測試建立副螢幕、讀取畫面與點按。停止分享後，確認隧道中斷且無法再讀取畫面。
-
-[Android 私人插件接入](ANDROID-PRIVATE-PLUGIN.md) · [用 Dot 或 Codex 部署私人插件](DEPLOY-PRIVATE-PLUGIN.md)
+[設定手機與 ChatGPT](ANDROID-PRIVATE-PLUGIN.md) · [用 Dot 或 Codex 部署私人插件](DEPLOY-PRIVATE-PLUGIN.md)
 
 ## Beta 2
 
-[下載 v1.9.23-beta.2](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases/tag/v1.9.23-beta.2) · [原始碼](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/tree/v1.9.23-beta.2) · [真機驗收清單](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.2/docs/SMOKE-TEST.md)
+**2026-12-18** · 預發布版 · [下載 v1.9.23-beta.2](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases/tag/v1.9.23-beta.2) · [原始碼](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/tree/v1.9.23-beta.2) · [真機驗收清單](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.2/docs/SMOKE-TEST.md)
 
 應用程式顯示名稱改為 **Dot Ruto Bridge**，Android 版本名稱為 `1.9.23-beta.2`（39）。從 Beta 1 升級前請先閱讀[安裝與更新](#安裝與更新)。
 
-### 分享與重連
+### 變更與修正
 
 - MCP 隧道沿用手機選定的分享時效。選擇 10 分鐘時，從開始分享起算，重連不會延長時間。選擇手動停止時，隧道不再另設倒數。
 - 分享範圍、操作授權和隧道狀態分開顯示。隧道拒絕存取、連線逾時、缺少輸入焦點及畫面過期會得到不同結果。
 - 副螢幕暫時無法讀取時，系統會重新核對身分，取得新圖後才恢復就緒。畫面憑據仍限用一次，有效期 30 秒。操作前會再檢查會話、前景與座標。
 - 停止分享會撤銷存取、關閉預覽並回收本次建立的臨時副螢幕。手動選取的既有螢幕會保留。
 
-### 桌布與實驗功能
+### 新增功能
 
 - **待機桌布**　在支援的裝置上，臨時副螢幕會顯示靜態 Dot 笑臉。看到桌布只表示該幀可讀，請另行確認目標 App 已開啟。
 - **通知泡泡**　Android 11 以上若系統提供泡泡按鈕，可從原分享通知展開唯讀預覽。收合時預覽暫停取圖，分享仍會繼續。沒有泡泡按鈕時，可點通知開啟同一個預覽。
 - **App 相容模式**　Android 12 以上可在分享前開啟，讓系統信任本次臨時副螢幕。此模式預設關閉，維持私有顯示並禁止自動鏡像。只建議用可信的 App 測試。若目標離開副螢幕，請停止操作。
 
-### 測試結果與已知限制
+### 已知限制
+
+App 跳頁時仍可能離開副螢幕。相容模式下，測試 App 結束後的桌布可能延遲恢復。實際展開與收合泡泡、Android 15 真機表現、不同廠牌的跳頁行為、真實 MCP 連線及實機效能仍待驗證。
+
+<details>
+<summary>查看 Beta 2 測試記錄 · 22 項單元測試與 Android 14 模擬器</summary>
 
 本機分享通訊、22 項單元測試、通知狀態模擬、APK 簽章與權限檢查均已通過。以下結果來自 Android 14 模擬器。
 
@@ -53,26 +50,31 @@
 | 桌布 | 預設模式可讀回直向和橫向桌布。相容模式下，測試 App 停止後未立即讀回桌布，恢復時間仍待確認。 |
 | 通知 | 使用同一提交的本機偵錯建置測試。停用通知與泡泡時能辨識系統限制。允許後，系統在原頻道識別一條通知，泡泡標記與捷徑吻合。測試結束後捷徑已移除。 |
 
-仍待驗證的項目包括實際展開及收合泡泡、Android 15 真機表現、不同廠牌的跳頁行為、真實 MCP 連線及實機效能。相容模式無法保證所有 App 的後續頁面都留在副螢幕。
+</details>
+
+[回到版本列表](#更新日誌)
 
 ## Beta 1
 
-[下載 v1.9.23-beta.1](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases/tag/v1.9.23-beta.1) · [原始碼](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/tree/v1.9.23-beta.1) · [真機驗收清單](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.1/docs/SMOKE-TEST.md)
+**2026-12-13** · 預發布版 · [下載 v1.9.23-beta.1](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases/tag/v1.9.23-beta.1) · [原始碼](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/tree/v1.9.23-beta.1) · [真機驗收清單](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.1/docs/SMOKE-TEST.md)
 
 首個公開預發布版。安裝後顯示名稱為 **Ruto Dot Bridge**，Android 版本名稱為 `1.9.23`（38）。本版 MCP 隧道有獨立的 10 分鐘時限。
 
-### 主要功能
+### 首次發布
 
 - 透過 ChatGPT 私人插件，在 Android 副螢幕啟動 App、讀取介面及操作。手機端負責檢查授權與執行請求。
 - 臨時副螢幕可讀後才回報就緒。同一次分享重連時優先重用，停止時只回收本次建立的螢幕。
 - 按需讀取節點、單張畫面或高解析度細節。操作使用當次觀察的一次性憑據，分別回報過期、前景變更、座標越界與系統拒絕。
 - 在「螢幕控制」查看預覽。MCP 操作失敗時不會改送主螢幕。若 Android 將目標 App 導向其他螢幕，請先暫停操作。
 
-### 驗證範圍
+<details>
+<summary>查看 Beta 1 測試記錄 · 13 項單元測試與 Android 14 模擬器</summary>
 
 - **已通過**　偵錯版建置、13 項單元測試、本機通訊與座標測試、離線 MCP、APK 完整性與簽章，以及技能範本結構。Android 14 模擬器驗證了拒絕後清理、既有螢幕保護與連續兩張不同畫面的縮放取圖。
 - **待驗證**　新帳戶從匯入範本、連線到真機操作的完整流程，第三方 App 啟動與跳頁，以及中階裝置的耗電、發熱和延遲。
 
-回報問題時，請附上 Android 版本、重現步驟及錯誤代碼，並移除私人畫面與憑證。
+</details>
+
+[回到版本列表](#更新日誌) · [回報問題前](FAQ.md#回報問題)
 
 [Apache License 2.0](../LICENSE) · [上游 Ruto-GLM](https://github.com/iamr0s/Ruto-GLM)

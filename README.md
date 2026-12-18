@@ -9,11 +9,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases">下載測試版</a> ·
-  <a href="docs/RELEASES.md">版本說明</a> ·
-  <a href="docs/ANDROID-PRIVATE-PLUGIN.md">Android 私人插件接入</a> ·
-  <a href="docs/DEPLOY-PRIVATE-PLUGIN.md">用 Dot 或 Codex 部署插件</a> ·
-  <a href="LICENSE">Apache 2.0</a>
+  <a href="https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases"><img alt="GitHub 預發布版" src="https://img.shields.io/github/v/release/Bluenight-beta/Dot-Ruto-Bridge?include_prereleases&amp;style=flat-square&amp;label=beta"></a>
+  <a href="docs/README.md#安裝與更新"><img alt="Android 8.0 以上" src="https://img.shields.io/badge/Android-8.0%2B-168039?style=flat-square&amp;logo=android&amp;logoColor=white"></a>
+  <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/License-Apache%202.0-526477?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases">下載</a> ·
+  <a href="docs/README.md">使用手冊</a> ·
+  <a href="docs/RELEASES.md">更新日誌</a> ·
+  <a href="docs/FAQ.md">常見問題</a> ·
+  <a href="#從原始碼建置">自行建置</a>
 </p>
 
 **Dot Ruto Bridge** 是基於 [Ruto-GLM](https://github.com/iamr0s/Ruto-GLM) 開發的 Android 自動化工具。它將 Ruto 的虛擬螢幕、應用程式啟動和觸控操作整合為 [Model Context Protocol（MCP）](https://modelcontextprotocol.io/) 工具，供 ChatGPT 私人插件呼叫。
@@ -29,10 +35,12 @@
 
 ## 快速開始
 
-1. 從 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases) 下載標有 `debug` 的測試 APK，或[從原始碼建置](#從原始碼建置)。測試版使用 Android 偵錯簽章，建議在測試裝置上使用。
-2. 啟動 [Shizuku](https://shizuku.rikka.app/guide/setup/) 並授權 Ruto。在「LLM 模型」開啟 **Dot**，設定 Secure MCP Tunnel，選擇副螢幕與操作權限，再按「開始分享」。
-3. 依[手動接入指南](docs/ANDROID-PRIVATE-PLUGIN.md)在 ChatGPT 選取同一條隧道並授權。也可將[私人插件技能範本](docs/DEPLOY-PRIVATE-PLUGIN.md)交給 Dot 或 Codex 協助設定。範本不含個人連線。
-4. 先用計算機驗證建立副螢幕、讀圖與點按，再確認停止分享後無法繼續讀取。
+> [!IMPORTANT]
+> GitHub 上的 Beta 1 和 Beta 2 使用不同的偵錯簽章。**Beta 2 無法直接覆蓋安裝 Beta 1**。請先查看[更新方式](docs/README.md#安裝與更新)，保留原有資料。
+
+1. 從 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases) 下載 Android **APK · Debug**，安裝到測試裝置。啟動 [Shizuku](https://shizuku.rikka.app/guide/setup/) 並授權應用程式。
+2. 依[私人插件接入指南](docs/ANDROID-PRIVATE-PLUGIN.md)設定手機分享和 ChatGPT 連線。也可以讓 [Dot 或 Codex 協助設定](docs/DEPLOY-PRIVATE-PLUGIN.md)。
+3. 用[計算機驗證](docs/ANDROID-PRIVATE-PLUGIN.md#4-用計算機驗收最後停止分享)讀圖與點按，最後停止分享，確認插件無法再取得畫面。
 
 ### 資料與權限
 
@@ -41,6 +49,8 @@
 MCP 工具只操作已授權的副螢幕，失敗時不會在主螢幕重試。部分 App 的啟動或跳頁行為由 Android 決定。若目標 App 離開副螢幕，請暫停操作並在手機上確認。
 
 ## 從原始碼建置
+
+要重現發布版，請先選取對應的[版本標籤](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/tags)。例如，Beta 2 的原始碼位於 [v1.9.23-beta.2](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/tree/v1.9.23-beta.2)，與 `main` 的程式碼不同。
 
 準備 JDK 21 和 Android SDK 36，設定 `JAVA_HOME` 與 `ANDROID_HOME`，在儲存庫根目錄執行以下指令。
 
@@ -56,13 +66,9 @@ APK 輸出至 `app/build/outputs/apk/debug/app-debug.apk`。依賴已快取時�
 
 ## 驗證狀態
 
-| 環境 | 驗證範圍 |
-| --- | --- |
-| 本機測試通過 | 偵錯版建置、APK 內容檢查、本機通訊、座標換算、分享生命週期及離線 MCP 測試。 |
-| Android 14 模擬器通過 | 系統拒絕後的清理、既有螢幕保護，以及連續兩張不同畫面的縮放取圖。 |
-| 待真機驗證 | 從 Shizuku 授權、隧道連線到 ChatGPT 點按的完整流程，第三方 App 冷啟動與跳頁，以及不同裝置的功耗、發熱和延遲。 |
+[Beta 2](docs/RELEASES.md#beta-2) 和 [Beta 1](docs/RELEASES.md#beta-1) 各自列出已通過的測試與已知限制。Android 14 模擬器已辨識 Beta 2 的通知泡泡。實際展開與收合、第三方 App 跳頁，以及實機耗電和延遲仍待驗證。
 
-歡迎依[真機驗收清單](docs/SMOKE-TEST.md)回報相容性問題。請附上 Android 版本、重現步驟與錯誤代碼，並移除連線資訊、憑證和私人畫面。
+回報問題前，請先查看[常見問題](docs/FAQ.md)和對應版本的驗收清單。請移除連線資訊、憑證與私人畫面。
 
 ## 致謝
 

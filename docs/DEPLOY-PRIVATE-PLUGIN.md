@@ -1,6 +1,6 @@
 # 用 Dot 或 Codex 部署私人插件
 
-[專案首頁](../README.md) · [Android 端設定](ANDROID-PRIVATE-PLUGIN.md) · [下載技能範本](https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/releases)
+[專案首頁](../README.md) · [使用手冊](README.md) · [更新日誌](RELEASES.md) · [常見問題](FAQ.md)
 
 將這頁交給具備插件管理功能的 Dot 或 Codex，讓助理為你的 Ruto 連線設定私人插件。`secondary-screen` 技能說明何時讀圖、如何核對操作結果，以及何時應該停手。MCP 工具由手機提供。
 
@@ -11,7 +11,7 @@
 
 ```text
 請依這份指南在我目前的帳戶或工作區部署 Dot Ruto Bridge 私人插件。
-https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/blob/main/docs/DEPLOY-PRIVATE-PLUGIN.md
+https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/main/docs/DEPLOY-PRIVATE-PLUGIN.md
 
 先檢查我選取的插件。若已連接 Ruto，保留原有連線、權限與其他技能，
 合併範本的 secondary-screen 技能。內容相同就不必更新。
@@ -23,12 +23,12 @@ https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/blob/main/docs/DEPLOY-PRIVATE
 
 ## 下載與匯入
 
-在 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/releases) 選擇檔名以 `-private-plugin-skill-template.zip` 結尾的**私人插件技能範本**，將 ZIP 和上方指令交給助理。也可讓助理直接讀取儲存庫內的檔案。APK 供 Android 安裝，GitHub 自動產生的 Source code 包含完整專案。
+在 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases) 選擇檔名以 `-private-plugin-skill-template.zip` 結尾的**私人插件技能範本**，將 ZIP 和上方指令交給助理。若由助理直接讀取原始碼，請選擇與 APK 相同的版本標籤。APK 供 Android 安裝，GitHub 自動產生的 Source code 包含完整專案。
 
 | 檔案 | 用途 |
 | --- | --- |
 | [plugin.json](dot-ruto-bridge/plugin.json) | 新插件的名稱、說明與圖示設定。範本版本獨立於 Android 版本。 |
-| [skills/secondary-screen/SKILL.md](dot-ruto-bridge/skills/secondary-screen/SKILL.md) | 讓助理依照手機當次授權，選擇工具、驗證畫面、處理重連及回收。 |
+| `SKILL.md` · [Beta 2](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.2/docs/dot-ruto-bridge/skills/secondary-screen/SKILL.md) · [Beta 1](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.1/docs/dot-ruto-bridge/skills/secondary-screen/SKILL.md) | 讓助理依照手機當次授權，選擇工具、驗證畫面、處理重連及回收。 |
 | [assets/dot.svg](dot-ruto-bridge/assets/dot.svg) | 與 Android 端 Dot 捷徑一致的圖示。 |
 
 範本不含 `mcp.json`、帳戶綁定或隧道設定。支援匯入插件的環境可直接載入 ZIP 取得技能，仍需接上自己的 Ruto MCP 工具。已有插件時，僅合併技能，避免建立第二個插件。請勿將綁定後的私人副本上傳至公開儲存庫。
