@@ -1,6 +1,7 @@
 package com.rosan.ruto.dot
 
 import android.content.Context
+import android.os.SystemClock
 import com.rosan.ruto.device.DeviceManager
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -11,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal object DotShareController {
@@ -38,14 +40,21 @@ internal object DotShareController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableActive = MutableStateFlow<Active?>(null)
     val active = mutableActive.asStateFlow()
+    // Stopping revokes access immediately. Display removal completes later on the session queue.
+    private val completedReleases = MutableStateFlow(0L)
+    val releases = completedReleases.asStateFlow()
 
     // UI calls start/stop on the main thread. The socket stays on its own worker.
-    fun start(context: Context, device: DeviceManager, target: DotScreen?, canCreate: Boolean, stayOn: Boolean, canInteract: Boolean, preset: DotDisplayPreset = DotDisplayPreset.PORTRAIT_NATIVE) {
+    fun start(context: Context, device: DeviceManager, target: DotScreen?, canCreate: Boolean,
+              stayOn: Boolean, canInteract: Boolean, preset: DotDisplayPreset = DotDisplayPreset.PORTRAIT_NATIVE,
+              compatibilityMode: Boolean = false) {
         require(target != null || canCreate)
+        require(!compatibilityMode || canCreate)
         if (mutableActive.value != null) return
         val app = context.applicationContext
         lateinit var server: DotSnapshotServer
-        val next = DotShareSession(device, app, target, canCreate, preset) { server.isActive }
+        val next = DotShareSession(device, app, target, canCreate, preset, compatibilityMode,
+            onReleased = { completedReleases.update { it + 1 } }) { server.isActive }
         val create = if (canCreate) DotSnapshotServer.Creator { next.create() } else null
         val release = if (canCreate) DotSnapshotServer.Creator { next.release() } else null
         val gesture = if (canInteract) DotSnapshotServer.Gesture { kind, x, y, ex, ey ->
@@ -59,7 +68,7 @@ internal object DotShareController {
         }, { next.snapshot(full = true) }, gesture, { next.nodes() },
             if (canCreate) DotSnapshotServer.Preset { key ->
                 DotDisplayPreset.entries.firstOrNull { it.key == key }?.let(next::changePreset) == true
-            } else null, { next.observe() })
+            } else null, { next.observe() }, null, SystemClock::elapsedRealtimeNanos)
         val entry = Active(app, next, server, canCreate, stayOn, canInteract)
         mutableActive.value = entry
         DotConnectNotice.listening(app)
@@ -70,7 +79,7 @@ internal object DotShareController {
                 val link = if (screen != null && read === screen) Preview(next, screen) else null
                 if (link == null && mutablePreview.value == null) return@collect
                 mutablePreview.value = link
-                DotConnectNotice.listening(app, link?.id)
+                DotConnectNotice.listening(app, link)
             }
         }
         server.onClosed {
@@ -85,7 +94,7 @@ internal object DotShareController {
     // Only the owner UI can start a remote session. The tool cannot reopen its own channel.
     fun startMcp(id: String, key: String): Boolean {
         val entry = mutableActive.value ?: return false
-        if (entry.mcp.status.value in setOf(DotMcpTunnel.Status.READY, DotMcpTunnel.Status.CONNECTING)) return false
+        if (entry.mcp.status.value.running || !entry.server.isActive) return false
         entry.session.clearMcpFrame()
         return entry.mcp.start(
             id, key, { mutableActive.value === entry && entry.server.isActive },

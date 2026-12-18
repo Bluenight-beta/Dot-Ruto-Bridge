@@ -2,20 +2,25 @@ name: Stage Android beta assets
 
 on:
   workflow_dispatch:
+    inputs:
+      release_id:
+        description: Numeric ID of the empty beta.2 prerelease draft
+        type: string
+        required: true
 
 # Only stage the reviewed source in the existing beta draft. Publication is separate.
 permissions: {}
-concurrency: stage-dot-ruto-1-9-23-beta-1
+concurrency: stage-dot-ruto-1-9-23-beta-2
 env:
-  SOURCE_SHA: dd83b12780052d568ce1c474c25006915a66341e
-  TAG: v1.9.23-beta.1
-  RELEASE_ID: '480396835'
-  APK: Dot-Ruto-Bridge-v1.9.23-beta.1-debug.apk
-  TEMPLATE: Dot-Ruto-Bridge-v1.9.23-beta.1-private-plugin-skill-template.zip
+  SOURCE_SHA: ${{ github.sha }}
+  TAG: v1.9.23-beta.2
+  RELEASE_ID: ${{ inputs.release_id }}
+  APK: Dot-Ruto-Bridge-v1.9.23-beta.2-debug.apk
+  TEMPLATE: Dot-Ruto-Bridge-v1.9.23-beta.2-private-plugin-skill-template.zip
 
 jobs:
   build:
-    if: github.repository_id == '1494591612' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1494591612' && github.ref == 'refs/heads/fix/dot-share-lifetime'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -28,6 +33,7 @@ jobs:
       - name: Test and build the debug APK
         shell: bash
         run: |
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
@@ -42,7 +48,8 @@ jobs:
           "$tools/zipalign" -c 4 "out/$APK"
           "$tools/apksigner" verify --print-certs "out/$APK" | grep -F 'CN=Android Debug'
           "$tools/aapt2" dump badging "out/$APK" > "$RUNNER_TEMP/badging"
-          grep -F "package: name='com.rosan.ruto.dotbridge' versionCode='38' versionName='1.9.23'" "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.rosan.ruto.dotbridge' versionCode='39' versionName='1.9.23-beta.2'" "$RUNNER_TEMP/badging"
+          grep -Fx "application-label:'Dot Ruto Bridge'" "$RUNNER_TEMP/badging"
           grep -Fx 'application-debuggable' "$RUNNER_TEMP/badging"
       - name: Package only the portable skill and its license
         shell: bash
@@ -93,6 +100,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
           sha256sum "$APK" "$TEMPLATE" | cmp - SHA256SUMS.txt
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
             --json apiUrl,tagName,isDraft,isPrerelease,targetCommitish,assets |

@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -21,8 +22,14 @@ import org.json.JSONObject
  * This Kotlin client intentionally implements only the stateless, scoped secondary-display subset.
  * It is not the official OpenAI client; platform interoperability must be tested.
  */
-internal class DotMcpTunnel {
-    enum class Status { OFF, CONNECTING, READY, ERROR }
+internal class DotMcpTunnel(
+    private val connect: (URL) -> HttpsURLConnection = { it.openConnection() as HttpsURLConnection }
+) {
+    enum class Status(val running: Boolean) {
+        OFF(false), CONNECTING(true), READY(true), RECONNECTING(true), TIMED_OUT(true),
+        ACCESS_DENIED(false), ERROR(false)
+    }
+    private class TunnelAccessDenied : Exception()
     val status = MutableStateFlow(Status.OFF)
     @Volatile private var active: Worker? = null
 
@@ -63,7 +70,7 @@ internal class DotMcpTunnel {
 
     @Synchronized private fun update(worker: Worker, state: Status, finished: Boolean = false) {
         if (active !== worker) return
-        if (finished || state == Status.CONNECTING) worker.invalidate()
+        if (state != Status.READY) worker.invalidate()
         status.value = state
         if (finished) active = null
     }
@@ -81,7 +88,6 @@ internal class DotMcpTunnel {
         private val sendText: ((String, String, String, () -> Boolean) -> Boolean)?,
         private val navigate: ((String, String, () -> Boolean) -> Boolean)?,
     ) {
-        private val deadline = SystemClock.elapsedRealtime() + 10 * 60_000L
         private val instance = UUID.randomUUID().toString()
         private val attemptedActions = linkedMapOf<String, Long>()
         private fun acceptAction(id: String): Boolean {
@@ -93,17 +99,19 @@ internal class DotMcpTunnel {
         }
         @Volatile private var connection: HttpsURLConnection? = null
         fun disconnect() { connection?.disconnect() }
-        private fun allowed() = active === this && shareActive() && SystemClock.elapsedRealtime() < deadline
+        // The owner's share is the only timer. A late start or reconnect gets the remaining time.
+        private fun allowed() = active === this && shareActive()
 
         fun run() {
-            var failed = false
+            var terminal = Status.OFF
             var retryMs = 1_000L
             try {
                 while (allowed()) {
                     try {
                         val (code, body) = request("/poll?limit=1&timeout_ms=12000")
+                        if (!allowed()) break
                         if (code !in listOf(200, 204)) {
-                            if (code != 429 && code !in 500..599) { failed = true; break }
+                            if (code != 429 && code !in 500..599) { terminal = Status.ERROR; break }
                             throw IOException("Tunnel temporarily unavailable")
                         }
                         update(this, Status.READY)
@@ -114,18 +122,20 @@ internal class DotMcpTunnel {
                                 if (allowed()) commands.optJSONObject(i)?.let(::handle)
                             }
                         }
-                    } catch (_: IOException) {
+                    } catch (e: IOException) {
                         if (!allowed()) break
-                        update(this, Status.CONNECTING)
+                        update(this, if (e is SocketTimeoutException) Status.TIMED_OUT else Status.RECONNECTING)
                         Thread.sleep(retryMs)
                         retryMs = (retryMs * 2).coerceAtMost(15_000L)
                     }
                 }
+            } catch (_: TunnelAccessDenied) {
+                terminal = Status.ACCESS_DENIED
             } catch (_: Exception) {
-                failed = allowed()
+                terminal = Status.ERROR
             } finally {
                 disconnect()
-                update(this, if (failed) Status.ERROR else Status.OFF, finished = true)
+                update(this, if (allowed()) terminal else Status.OFF, finished = true)
             }
         }
 
@@ -209,7 +219,7 @@ internal class DotMcpTunnel {
                         val prepare = name == "prepare_secondary_app"
                         val pkg = (inputs as? JSONObject)?.takeIf { it.length() == 1 }?.opt("package_name") as? String
                         val available = if (prepare) prepareApp != null else launchApp != null
-                        if (!available) toolError(if (prepare)
+                        if (!available) shareDenied(if (prepare)
                             "This share does not allow both temporary-display management and app control. No display was changed."
                             else "Secondary-display control is not allowed for this share.")
                         else if (pkg == null || pkg.length > 200 || !pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")))
@@ -244,7 +254,7 @@ internal class DotMcpTunnel {
                             else -> false
                         }
                         if (if (navigation) navigate == null else sendText == null)
-                            toolError("Secondary-display control is not allowed for this share.")
+                            shareDenied("Secondary-display control is not allowed for this share.")
                         else if (frame?.length != 36 || kind == null || !valid)
                             toolError("Provide a fresh frame ID and a valid action. Paced typing supports up to 120 characters; insert supports up to 2000.")
                         else if (!allowed()) return
@@ -262,7 +272,7 @@ internal class DotMcpTunnel {
                         val ex = if (kind != "swipe") x else box.opt("end_x") as? Int
                         val ey = if (kind != "swipe") y else box.opt("end_y") as? Int
                         val action = sendGesture
-                        if (action == null) toolError("Secondary-display control is not allowed for this share.")
+                        if (action == null) shareDenied("Secondary-display control is not allowed for this share.")
                         else if (box == null || frame == null || frame.length != 36 || x == null || y == null ||
                             ex == null || ey == null || (kind == null || kind !in setOf("tap", "double_tap", "long_press", "swipe")) ||
                             box.length() != (if (kind == "swipe") 6 else 4))
@@ -276,7 +286,7 @@ internal class DotMcpTunnel {
                         val box = inputs as? JSONObject
                         val token = box?.opt("frame_id") as? String
                         val preset = DotDisplayPreset.entries.firstOrNull { it.key == box?.opt("preset") }
-                        if (selectPreset == null) toolError("This share does not allow temporary-display management and control.")
+                        if (selectPreset == null) shareDenied("This share does not allow temporary-display management and control.")
                         else if (box?.length() != 2 || token?.length != 36 || preset == null)
                             toolError("Specify one supported preset and a fresh frame ID.")
                         else if (!allowed()) return
@@ -288,7 +298,7 @@ internal class DotMcpTunnel {
                     } else if (name == "create_secondary_screen" || name == "release_secondary_screen") {
                         val creating = name == "create_secondary_screen"
                         val action = if (creating) createDisplay else releaseDisplay
-                        if (action == null) toolError("The phone owner did not allow management of a temporary secondary display for this share.")
+                        if (action == null) shareDenied("The phone owner did not allow management of a temporary secondary display for this share.")
                         else if (!allowed()) return
                         else if (!acceptAction(requestId)) toolError("This display request was already handled or rate-limited.")
                         else if (!action(::allowed)) toolError("The temporary secondary display could not be changed.")
@@ -325,7 +335,7 @@ internal class DotMcpTunnel {
             if (payload == null) result.put("error", JSONObject().put("code", -32601).put("message", "Method not found"))
             else if (frameCurrent?.invoke() == false) {
                 frameCurrent = null
-                result.put("result", toolError(DotReason.FRAME_INVALID.description))
+                result.put("result", toolError(DotReason.FRAME_INVALID.message))
             } else result.put("result", payload)
             if (!allowed()) return
             request("/response", envelope.put("resp_code", 200).put("resp_type", "jsonrpc_response")
@@ -336,11 +346,11 @@ internal class DotMcpTunnel {
         private inline fun respondSafely(block: () -> JSONObject?): JSONObject? = try {
             block()
         } catch (e: DotFailure) {
-            toolError(e.message ?: e.reason.name)
+            toolError(e.reason.message)
         } catch (_: SecurityException) {
-            toolError(DotReason.ANDROID_REJECTED.description)
+            toolError(DotReason.ANDROID_REJECTED.message)
         } catch (_: Exception) {
-            toolError(DotReason.UNAVAILABLE.description)
+            toolError(DotReason.UNAVAILABLE.message)
         }
 
         private fun tool(
@@ -353,13 +363,14 @@ internal class DotMcpTunnel {
 
         private fun toolText(message: String) = JSONObject()
             .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
+        private fun shareDenied(detail: String) = toolError("SHARE_DENIED: $detail")
         private fun toolError(message: String) = toolText(message).put("isError", true)
 
         private fun request(path: String, payload: JSONObject? = null, shard: String? = null,
                             frameCurrent: (() -> Boolean)? = null): Pair<Int, String> {
             if (!allowed()) throw IOException("Share ended")
             // The endpoint is constant; never forward to a URL received from a tool call.
-            val next = URL("https://api.openai.com/v1/tunnels/$id$path").openConnection() as HttpsURLConnection
+            val next = connect(URL("https://api.openai.com/v1/tunnels/$id$path"))
             connection = next
             try {
                 if (!allowed()) throw IOException("Share ended")
@@ -387,6 +398,10 @@ internal class DotMcpTunnel {
                     }
                 }
                 val code = next.responseCode
+                if (code == 401 || code == 403) throw TunnelAccessDenied()
+                // A rejected response leaves the result uncertain. Invalidate the frame and
+                // resume polling without resubmitting the command or its response.
+                if (payload != null && code !in 200..299) throw IOException("Response not accepted")
                 if (payload != null || code != 200) return code to ""
                 val json = next.inputStream.use { input ->
                     val buffer = ByteArray(8192)

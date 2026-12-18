@@ -61,7 +61,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.navigation.NavController
 import com.rosan.ruto.dot.DotShareController
 import kotlinx.coroutines.delay
 import com.rosan.ruto.ui.compose.screen_preview.AppPickerDialog
@@ -75,10 +74,9 @@ import kotlin.math.sin
 
 @Composable
 fun MultiTaskPreviewScreen(
-    navController: NavController,
     displayIds: List<Int>,
     previewId: String? = null,
-    onExit: () -> Unit = { navController.popBackStack() }
+    onExit: () -> Unit
 ) {
     val view = LocalView.current
     val window = LocalActivity.current?.window
@@ -97,7 +95,7 @@ fun MultiTaskPreviewScreen(
     if (link != null) {
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(link, lifecycle) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 try {
                     while (link.current()) {
                         val image = link.session.preview(link.target)

@@ -7,6 +7,7 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.net.Uri
+import android.os.Build
 import android.os.PersistableBundle
 import android.widget.Toast
 import android.provider.Settings
@@ -53,7 +54,6 @@ import com.rosan.ruto.util.PermissionProvider
 import com.rosan.ruto.util.SettingsManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
@@ -118,6 +118,7 @@ fun DotBridgeScreen(onClose: () -> Unit) {
     var targets by remember { mutableStateOf<List<DotScreen>>(emptyList()) }
     var selected by remember { mutableStateOf<DotScreen?>(null) }
     var dynamic by rememberSaveable { mutableStateOf(true) }
+    var compatibilityMode by remember { mutableStateOf(false) }
     var defaultPreset by rememberSaveable { mutableStateOf(DotDisplayPreset.PORTRAIT_NATIVE.name) }
     val preset = DotDisplayPreset.valueOf(defaultPreset)
     val inactivePreset = remember(preset) { kotlinx.coroutines.flow.MutableStateFlow(preset) }
@@ -132,7 +133,8 @@ fun DotBridgeScreen(onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(refresh, link) {
+    val releases by DotShareController.releases.collectAsState()
+    LaunchedEffect(refresh, link, releases) {
         if (link != null) return@LaunchedEffect
         busy = true
         try {
@@ -154,14 +156,6 @@ fun DotBridgeScreen(onClose: () -> Unit) {
         } finally { busy = false }
     }
 
-    var secondsLeft by remember(link) { mutableLongStateOf(link?.server?.remainingSeconds() ?: 0) }
-    LaunchedEffect(link) {
-        if (link == null || link.stayOn) return@LaunchedEffect
-        while (link.server.isActive) {
-            secondsLeft = link.server.remainingSeconds()
-            delay(500)
-        }
-    }
     val provider = when (SettingsManager.getPermissionProvider(context)) {
         PermissionProvider.ROOT -> "Root"
         PermissionProvider.SHIZUKU -> "Sui／Shizuku"
@@ -229,9 +223,9 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                     if (link == null && configuredMcp != null)
                         Text(t(R.string.dot_bridge_074), style = MaterialTheme.typography.bodySmall)
                     if (target != null) Text(t(R.string.dot_bridge_118, target?.name.orEmpty()), style = MaterialTheme.typography.bodySmall)
-                    if (link != null) Text(if (link.stayOn) t(R.string.dot_bridge_037)
-                        else t(R.string.dot_bridge_038, secondsLeft / 60, secondsLeft % 60),
-                        style = MaterialTheme.typography.bodySmall)
+                    if (link != null) DotShareDurationStatus(link)
+                    if (link?.session?.compatibilityMode == true)
+                        Text(t(R.string.dot_compat_active), style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -252,7 +246,9 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                             } else if (stayOn && context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() != true) {
                                 error = t(R.string.dot_bridge_046)
                             } else try {
-                                DotShareController.start(context, device, if (dynamic) null else selected, dynamic, stayOn, allowInput, preset)
+                                DotShareController.start(context, device, if (dynamic) null else selected,
+                                    dynamic, stayOn, allowInput, preset, compatibilityMode = dynamic && compatibilityMode)
+                                compatibilityMode = false
                                 configuredMcp?.let { (id, key) ->
                                     mcpStartError = !DotShareController.startMcp(id, key)
                                 }
@@ -285,10 +281,12 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                     DotMcpTunnel.Status.OFF -> t(R.string.dot_bridge_064)
                     DotMcpTunnel.Status.CONNECTING -> t(R.string.dot_bridge_065)
                     DotMcpTunnel.Status.READY -> t(R.string.dot_bridge_066)
+                    DotMcpTunnel.Status.RECONNECTING -> t(R.string.dot_mcp_reconnecting)
+                    DotMcpTunnel.Status.TIMED_OUT -> t(R.string.dot_mcp_timeout)
+                    DotMcpTunnel.Status.ACCESS_DENIED -> t(R.string.dot_mcp_denied)
                     DotMcpTunnel.Status.ERROR -> t(R.string.dot_bridge_067)
                 }, style = MaterialTheme.typography.bodySmall)
-                val running = mcpStatus == DotMcpTunnel.Status.READY ||
-                    mcpStatus == DotMcpTunnel.Status.CONNECTING
+                val running = mcpStatus.running
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(enabled = !running && !credentialBusy, onClick = {
                         draftTunnelId = configuredMcp?.first.orEmpty()
@@ -304,7 +302,7 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                         }
                     }) { Text(t(R.string.dot_bridge_070)) }
                 }
-                if (!running) Text(when {
+                if (mcpStatus == DotMcpTunnel.Status.OFF) Text(when {
                     credentialBusy -> t(R.string.dot_bridge_071)
                     credentialError != null -> credentialError!!
                     mcpStartError -> t(R.string.dot_bridge_072)
@@ -437,7 +435,18 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                         Column(Modifier.selectableGroup()) {
                             DotOption(dynamic, { dynamic = true; selected = null }, t(R.string.dot_bridge_100),
                                 t(R.string.dot_bridge_101))
-                            DotOption(!dynamic, { dynamic = false }, t(R.string.dot_bridge_102), t(R.string.dot_bridge_103))
+                            DotOption(!dynamic, { dynamic = false; compatibilityMode = false },
+                                t(R.string.dot_bridge_102), t(R.string.dot_bridge_103))
+                        }
+                        if (dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(t(R.string.dot_compat_title))
+                                    Text(t(R.string.dot_compat_hint), style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(checked = compatibilityMode, onCheckedChange = { compatibilityMode = it })
+                            }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {

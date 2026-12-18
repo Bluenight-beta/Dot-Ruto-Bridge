@@ -32,6 +32,8 @@ internal class DotShareSession(
     selected: DotScreen?,
     private val canCreate: Boolean,
     initialPreset: DotDisplayPreset = DotDisplayPreset.PORTRAIT_NATIVE,
+    val compatibilityMode: Boolean = false,
+    private val onReleased: () -> Unit = {},
     shareActive: () -> Boolean
 ) {
     private val state = DotShareState(selected, canCreate, shareActive, SystemClock::elapsedRealtime)
@@ -108,10 +110,14 @@ internal class DotShareSession(
                 private val owner = Binder()
                 override fun allocate(): DotScreen? {
                     val info = dm.createDotDisplay(owner, app.getString(R.string.dot_display_temporary),
-                        profile.width, profile.height, profile.density) ?: return null
+                        profile.width, profile.height, profile.density, compatibilityMode) ?: return null
                     return DotScreen(info.displayId, info.uniqueId.orEmpty(), info.name ?: "Dot")
                 }
-                override fun release() = dm.releaseDotDisplay(owner)
+                override fun release(): Boolean {
+                    if (!dm.releaseDotDisplay(owner)) return false
+                    onReleased()
+                    return true
+                }
             }
         }, present = { display ->
             dm.isDotShareDisplay(display.id) && dm.getDisplayInfo(display.id).uniqueId == display.uniqueId
@@ -137,12 +143,10 @@ internal class DotShareSession(
     }
 
     fun releaseFromScreenManager(id: Int, uniqueId: String?): Boolean? {
-        val display = target ?: return null
-        if (!canCreate || display.id != id || display.uniqueId != uniqueId) return null
+        if (!canCreate) return null
         return runCatching {
             command {
-                if (target !== display) return@command false
-                state.release()
+                if (!state.releaseIfOwned(id, uniqueId)) return@command null
                 appWindow.expect(null)
                 true
             }
@@ -256,19 +260,22 @@ internal class DotShareSession(
         val display = current()
         val dm = device.getDisplayManager()
         val info = output(dm, display)
-        val window = foreground(display) ?: return null
-        val data = DotAccessibilityService.active?.read(display.id, info.logicalWidth, info.logicalHeight, window)
-            ?: return null
+        val window = foreground(display)
+        val data = window?.let {
+            DotAccessibilityService.active?.read(display.id, info.logicalWidth, info.logicalHeight, it)
+        }
         val seen = DotObservation(display, info.logicalWidth, info.logicalHeight, info.logicalWidth, info.logicalHeight, window)
         output(dm, display, seen)
         verifyForeground(display, window)
+        if (data == null) return null
         state.record(seen, remoteRead = remote, control = false)
         return DotNodes(data.toString(), state.deliveryCheck())
     }
 
     private suspend fun capture(full: Boolean, combined: Boolean, remote: Boolean, control: Boolean): DotPacket {
         if (remote) state.clearRemote()
-        val display = current()
+        // Only a fresh image can recover a temporarily unreadable, still-owned display.
+        val display = target ?: state.allocated ?: fail(DotReason.NOT_READY)
         val dm = device.getDisplayManager()
         val info = output(dm, display)
         val window = foreground(display)
@@ -315,7 +322,7 @@ internal class DotShareSession(
                     else -> "no_nodes"
                 }).put("nodes", nodes)
         }
-        state.record(seen, remote, control)?.let {
+        state.record(seen, remote, control, captured = true)?.let {
             metadata.put("frame_id", it).put("frame_expires_in_seconds", 30)
         }
         return DotPacket(jpeg, metadata, state.deliveryCheck())

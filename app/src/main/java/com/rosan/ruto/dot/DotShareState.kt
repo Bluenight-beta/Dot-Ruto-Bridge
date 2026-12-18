@@ -51,13 +51,16 @@ internal enum class DotReason(val description: String) {
     FRAME_EXPIRED("The 30-second frame expired. Observe again."),
     OUT_OF_BOUNDS("Coordinates are outside this frame."),
     LOCKED("The device is locked or inactive."),
+    INPUT_UNAVAILABLE("No matching focused editor on the shared display. Check the field before continuing."),
     ANDROID_REJECTED("Android did not accept the secondary-display request."),
     RELEASE_PENDING("Temporary display release could not be confirmed."),
-    UNAVAILABLE("The secondary-display operation could not be verified.")
+    UNAVAILABLE("The secondary-display operation could not be verified.");
+
+    val message get() = "$name: $description"
 }
 
 // Only this fixed vocabulary reaches a client. Never forward a Binder message, package or input.
-internal class DotFailure(val reason: DotReason) : DotSnapshotServer.Rejection("${reason.name}: ${reason.description}")
+internal class DotFailure(val reason: DotReason) : DotSnapshotServer.Rejection(reason.message)
 internal fun fail(reason: DotReason): Nothing = throw DotFailure(reason)
 
 internal interface DotLease {
@@ -81,6 +84,7 @@ internal class DotShareState(
     // An existing display can be temporarily unreadable. Keep its identity off the public target.
     var allocated: DotScreen? = null
         private set
+    private var releasing: DotScreen? = null
     private var local: DotObservation? = null
     private data class Frame(val token: String, val expires: Long, val seen: DotObservation)
     private val remote = AtomicReference<Frame?>(null)
@@ -175,12 +179,22 @@ internal class DotShareState(
         if (!runCatching { lease.release() }.getOrDefault(false)) return false
         owned = null
         allocated = null
+        releasing = null
+        return true
+    }
+
+    // Match the lease even when a failed probe has withdrawn the readable screen.
+    fun releaseIfOwned(id: Int, uniqueId: String?): Boolean {
+        val display = allocated ?: releasing ?: return false
+        if (display.id != id || display.uniqueId != uniqueId) return false
+        release()
         return true
     }
 
     fun release() {
         if (!canCreate) fail(DotReason.SESSION_CHANGED)
         forget()
+        releasing = allocated ?: releasing
         allocated = null
         if (!releaseOwned()) fail(DotReason.RELEASE_PENDING)
     }
@@ -241,8 +255,11 @@ internal class DotShareState(
         }
     }
 
-    @Synchronized fun record(seen: DotObservation, remoteRead: Boolean, control: Boolean): String? {
+    @Synchronized fun record(seen: DotObservation, remoteRead: Boolean, control: Boolean, captured: Boolean = false): String? {
         checkActive()
+        // A failed reconnect probe may have hidden our existing display. Restore it only
+        // after a new capture has rechecked the exact lease, dimensions and foreground.
+        if (target == null && captured && owned != null && allocated === seen.screen) publish(seen.screen)
         if (target != seen.screen) fail(DotReason.SESSION_CHANGED)
         lastRead.value = seen.screen
         if (!remoteRead) local = seen

@@ -18,6 +18,7 @@ import android.view.Display
 import android.view.DisplayAddress
 import android.view.DisplayInfo
 import android.view.Surface
+import android.view.SurfaceControl
 import androidx.annotation.Keep
 import androidx.core.content.getSystemService
 import com.rosan.installer.ext.util.graphics.pixelCopy
@@ -41,6 +42,7 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
     private val shareableDisplays = ConcurrentHashMap<Int, VirtualDisplay>()
     private val temporary = ConcurrentHashMap<IBinder, VirtualDisplay>()
     private val deaths = ConcurrentHashMap<IBinder, IBinder.DeathRecipient>()
+    private val backdrops = ConcurrentHashMap<VirtualDisplay, SurfaceControl>()
 
     val global: DisplayManagerGlobal
         get() = DisplayManagerGlobal.getInstance()
@@ -59,6 +61,7 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
 
     override fun onDestroy() {
         temporary.keys.forEach { releaseDotDisplay(it) }
+        backdrops.keys.forEach { removeBackdrop(it) }
         shareableDisplays.clear()
         for (display in displayMap.values) {
             try {
@@ -100,10 +103,12 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
         return newDisplay(name, width, height, density, surface).display.displayId
     }
 
-    private fun newDisplay(name: String, width: Int, height: Int, density: Int, surface: Surface?): VirtualDisplay {
+    private fun newDisplay(name: String, width: Int, height: Int, density: Int, surface: Surface?,
+                           compatibilityMode: Boolean = false): VirtualDisplay {
+        val flags = DotDisplayPolicy.flags(compatibilityMode, Build.VERSION.SDK_INT)
         val output = requireSurface(width, height, surface)
         val display = try {
-            checkNotNull(manager.createVirtualDisplay(name, width, height, density, output, 0))
+            checkNotNull(manager.createVirtualDisplay(name, width, height, density, output, flags))
         } catch (e: Exception) {
             if (surface == null) releaseSurface(output)
             throw e
@@ -114,9 +119,10 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
         return display
     }
 
-    override fun createDotDisplay(owner: IBinder, name: String, width: Int, height: Int, density: Int): DisplayInfo? {
+    override fun createDotDisplay(owner: IBinder, name: String, width: Int, height: Int, density: Int,
+                                  compatibilityMode: Boolean): DisplayInfo? {
         if (temporary.containsKey(owner)) return null
-        val display = newDisplay(name, width, height, density, null)
+        val display = newDisplay(name, width, height, density, null, compatibilityMode)
         if (temporary.putIfAbsent(owner, display) != null) {
             dispose(display)
             return null
@@ -133,6 +139,10 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
                 if (displayMap[id] !== display || temporary[owner] !== display) return null
                 val info = global.getDisplayInfo(id) ?: continue
                 if (info.displayId == id && !info.uniqueId.isNullOrBlank() && isDotShareDisplay(id)) {
+                    if (!DotDisplayPolicy.matches(compatibilityMode, info.flags)) {
+                        throw SecurityException("Secondary display policy not applied")
+                    }
+                    updateBackdrop(display, info)
                     published = true
                     return info
                 }
@@ -155,9 +165,25 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
         return true
     }
 
+    private fun updateBackdrop(display: VirtualDisplay, info: DisplayInfo) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        removeBackdrop(display)
+        // A restricted compositor must not prevent normal sharing or replace the readiness probe.
+        val layer = runCatching { DotBackdrop.create(context, info) }.getOrNull() ?: return
+        backdrops[display] = layer
+        if (displayMap[info.displayId] !== display) removeBackdrop(display)
+    }
+
+    private fun removeBackdrop(display: VirtualDisplay) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val layer = backdrops.remove(display) ?: return
+        runCatching { DotBackdrop.remove(layer) }
+    }
+
     private fun dispose(display: VirtualDisplay) {
         val id = display.display.displayId
         val surface = display.surface
+        removeBackdrop(display)
         display.release()
         displayMap.remove(id, display)
         shareableDisplays.remove(id, display)
@@ -289,6 +315,7 @@ abstract class DisplayManagerServiceStub @Keep constructor(private val context: 
                         resized = updated?.uniqueId == expectedUniqueId &&
                             updated.logicalWidth == width && updated.logicalHeight == height &&
                             updated.logicalDensityDpi == density
+                        if (resized && backdrops.containsKey(display)) updateBackdrop(display, updated)
                         if (!resized) Thread.sleep(20)
                     }
                 }

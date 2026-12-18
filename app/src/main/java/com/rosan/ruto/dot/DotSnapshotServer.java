@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
@@ -40,6 +41,7 @@ public final class DotSnapshotServer implements AutoCloseable {
     private final ServerSocket listener;
     private final String token;
     private final byte[] authorization;
+    private final LongSupplier elapsedNanos;
     private final long deadline;
     private volatile boolean open = true;
     private Socket client;
@@ -100,6 +102,17 @@ public final class DotSnapshotServer implements AutoCloseable {
                              Snapshot mainSnapshot, Runnable onMainConnected,
                              Snapshot fullSnapshot, Gesture gesture, Snapshot nodes, Preset preset,
                              Snapshot observation, String sessionToken) throws IOException {
+        this(snapshot, creator, releaser, onConnected, durationMinutes, mainSnapshot, onMainConnected,
+                fullSnapshot, gesture, nodes, preset, observation, sessionToken, System::nanoTime);
+    }
+
+    // Android supplies a monotonic clock that also advances during deep sleep.
+    DotSnapshotServer(Snapshot snapshot, Creator creator, Creator releaser,
+                      Runnable onConnected, int durationMinutes,
+                      Snapshot mainSnapshot, Runnable onMainConnected,
+                      Snapshot fullSnapshot, Gesture gesture, Snapshot nodes, Preset preset,
+                      Snapshot observation, String sessionToken, LongSupplier elapsedNanos) throws IOException {
+        this.elapsedNanos = elapsedNanos;
         this.observation = observation;
         this.preset = preset;
         this.nodes = nodes;
@@ -122,7 +135,7 @@ public final class DotSnapshotServer implements AutoCloseable {
         authorization = ascii("Bearer " + token);
         listener = new ServerSocket();
         listener.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[]{127,0,0,1}), 0), 1);
-        deadline = durationMinutes == 0 ? 0 : System.nanoTime() + TimeUnit.MINUTES.toNanos(durationMinutes);
+        deadline = durationMinutes == 0 ? 0 : elapsedNanos.getAsLong() + TimeUnit.MINUTES.toNanos(durationMinutes);
         Thread worker = new Thread(() -> serve(snapshot), "DotSnapshot");
         worker.setDaemon(true);
         worker.start();
@@ -133,17 +146,17 @@ public final class DotSnapshotServer implements AutoCloseable {
     public long remainingSeconds() {
         if (!open) return 0;
         if (deadline == 0) return -1;
-        long left = deadline - System.nanoTime();
+        long left = deadline - elapsedNanos.getAsLong();
         return left <= 0 ? 0 : (left + 999_999_999L) / 1_000_000_000L;
     }
-    public boolean isActive() { return open && (deadline == 0 || System.nanoTime() - deadline < 0); }
+    public boolean isActive() { return open && (deadline == 0 || elapsedNanos.getAsLong() - deadline < 0); }
 
     private void serve(Snapshot snapshot) {
         try {
             while (isActive()) {
                 Socket next;
                 if (deadline != 0) {
-                    long timeout = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+                    long timeout = TimeUnit.NANOSECONDS.toMillis(deadline - elapsedNanos.getAsLong());
                     listener.setSoTimeout((int) Math.max(1, Math.min(Integer.MAX_VALUE, timeout)));
                 }
                 try { next = listener.accept(); }
@@ -241,7 +254,7 @@ public final class DotSnapshotServer implements AutoCloseable {
                 return;
             }
             recentFrame = null;
-            if (System.nanoTime() - recentTime >= TimeUnit.SECONDS.toNanos(30)) {
+            if (elapsedNanos.getAsLong() - recentTime >= TimeUnit.SECONDS.toNanos(30)) {
                 respond(socket, "409 Conflict", "text/plain", ascii("FRAME_EXPIRED: Read a fresh secondary frame."));
                 return;
             }
@@ -297,7 +310,7 @@ public final class DotSnapshotServer implements AutoCloseable {
             respond(socket, unchanged ? "304 Not Modified" : "200 OK", type,
                     unchanged ? new byte[0] : frame, headers);
             recentFrame = frameId;
-            recentTime = System.nanoTime();
+            recentTime = elapsedNanos.getAsLong();
         } else respond(socket, unchanged ? "304 Not Modified" : "200 OK", type,
                 unchanged ? new byte[0] : frame, headers);
         if (wantsMain) {

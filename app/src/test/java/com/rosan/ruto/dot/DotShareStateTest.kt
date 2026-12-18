@@ -118,6 +118,59 @@ class DotShareStateTest {
         withTimeout(2000) { closed.await() }
     }
 
+    @Test fun freshPixelsCanRecoverOnlyTheSameLiveLease() = runBlocking {
+        val state = state()
+        state.create()
+        val old = state.submit { state.record(seen, true, true)!! }
+        rejects(DotReason.NOT_READY) {
+            state.submit { state.prepare({ error("duplicate") }, { true }, { false }) }
+        }
+        state.submit {
+            assertNull(state.target)
+            assertSame(display, state.allocated)
+            rejects(DotReason.SESSION_CHANGED) { state.record(seen, true, false) }
+            rejects(DotReason.SESSION_CHANGED) {
+                state.record(seen.copy(screen = display.copy()), true, true, captured = true)
+            }
+            assertNull(state.target)
+            val token = state.record(seen, true, true, captured = true)!!
+            assertSame(display, state.target)
+            rejects(DotReason.FRAME_INVALID) { state.consume(old) }
+            assertEquals(seen, state.consume(token))
+            state.release()
+            rejects(DotReason.SESSION_CHANGED) { state.record(seen, true, true, captured = true) }
+            assertNull(state.target)
+        }
+        assertEquals(1, allocated)
+        assertEquals(1, released)
+        state.close()
+    }
+
+    @Test(timeout = 10_000) fun screenManagerCanCloseAnUnreadableLeaseAndRetryOnlyItsOwnRelease() = runBlocking {
+        val state = state()
+        state.create()
+        rejects(DotReason.NOT_READY) {
+            state.submit { state.prepare({ error("duplicate") }, { true }, { false }) }
+        }
+        assertNull(state.target)
+        state.submit {
+            assertFalse(state.releaseIfOwned(display.id, "reused-id"))
+            assertFalse(state.releaseIfOwned(0, display.uniqueId))
+            assertEquals(0, released)
+            canRelease = false
+            rejects(DotReason.RELEASE_PENDING) { state.releaseIfOwned(display.id, display.uniqueId) }
+            assertNull(state.allocated)
+            rejects(DotReason.SESSION_CHANGED) { state.record(seen, true, true, captured = true) }
+            canRelease = true
+            assertFalse(state.releaseIfOwned(display.id, "reused-id"))
+            assertTrue(state.releaseIfOwned(display.id, display.uniqueId))
+            assertFalse(state.releaseIfOwned(display.id, display.uniqueId))
+        }
+        assertEquals(2, released)
+        assertEquals(1, allocated)
+        state.close()
+    }
+
     @Test fun onlyNewAllocationRollsBackOnLaunchFailure() = runBlocking {
         val state = state()
         val refuse: suspend (DotScreen) -> Unit = { fail(DotReason.ANDROID_REJECTED) }

@@ -18,7 +18,7 @@ description: "當使用者要求透過 Dot Ruto Bridge 查看、管理或操作 
 - **在已選螢幕啟動 App**　用 `launch_secondary_app`，只傳已核實的 `package_name`。不猜測或依次嘗試套件名稱。
 - **建立臨時螢幕**　使用者要求且允許管理時，才用 `create_secondary_screen`。同時要求啟動 App 且已允許控制時，優先用一次 `prepare_secondary_app` 傳入 `package_name`，不再額外建立或啟動。若缺少合併工具，先確認是否已有可用的臨時螢幕，再按需建立並啟動。
 
-啟動後重新讀取副螢幕。若畫面空白、目標消失或出現其他 App，先暫停輸入。只描述能確認的狀態，不推測目標去了哪個螢幕。
+啟動後重新讀取副螢幕。Dot 笑臉是待機桌布，代表讀到了副螢幕的一幀。若只看到桌布、畫面空白、目標消失或出現其他 App，先暫停輸入。不要點桌布、重建螢幕或推測目標去了哪個螢幕。
 
 ## 觀察、操作、驗證
 
@@ -40,13 +40,15 @@ description: "當使用者要求透過 Dot Ruto Bridge 查看、管理或操作 
 
 | 回應 | 處理方式 |
 | --- | --- |
-| `NOT_READY` | 若剛啟動或切換，可用 `wait_secondary_screen` 等待一次，`seconds` 為 1 至 5 的整數，再讀一次。仍未就緒就回報，不循環建立。 |
+| `NOT_READY` | 若剛啟動、切換或重連，可用 `wait_secondary_screen` 等待一次，`seconds` 為 1 至 5 的整數。用 `read_secondary_screen` 讀取同一副螢幕的新圖。仍未就緒就回報，不循環建立。 |
 | `FRAME_EXPIRED` | 憑據過期。重新觀察，確認仍需操作。反覆過期就暫停。 |
 | `FRAME_INVALID` | 憑據未知、已被取代或已用過。先核對上一步結果，棄用舊憑據。 |
 | `OUT_OF_BOUNDS` | 重新觀察並定位，不把座標強制移到邊緣。 |
 | `FOREGROUND_CHANGED`、`DISPLAY_CHANGED` | 停止當前操作，丟棄座標。仍獲授權時只讀核實，無法確認就交還使用者。 |
 | `SESSION_CHANGED`、`LOCKED` | 中止原操作。等待使用者恢復分享或解鎖後再觀察，不自行開新會話。 |
-| `ANDROID_REJECTED`、授權不足、審批被拒 | 說明哪一步未獲接受，不換通道或自動重送。 |
+| `INPUT_UNAVAILABLE` | 沒有符合的副螢幕輸入焦點。先讀回欄位確認已輸入的內容，不自動重打。 |
+| `SHARE_DENIED` | 本次手機分享未允許這項操作。停止該操作，重新取圖不會改變授權。 |
+| `ANDROID_REJECTED`、審批被拒 | 說明哪一步未獲接受，不換通道或自動重送。 |
 | `UNAVAILABLE`、通訊異常 | 結果未能確認，恢復連線後先查狀態。 |
 | `RELEASE_PENDING` | 回收尚未確認，不重複建立，不關閉其他螢幕。 |
 

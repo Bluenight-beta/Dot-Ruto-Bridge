@@ -18,7 +18,7 @@ internal fun DotShareDebugButton(link: DotShareController.Active?, phase: String
         if (DotShareController.active.value !== online || !online.server.isActive) return@TextButton
         fun line(id: Int) = context.getString(id)
         val text = buildString {
-            appendLine("Ruto Dot Bridge")
+            appendLine(line(R.string.app_name))
             appendLine(context.getString(R.string.dot_bridge_011, phase))
             appendLine(context.getString(R.string.dot_bridge_012, online.server.port()))
             appendLine(line(R.string.dot_bridge_013))

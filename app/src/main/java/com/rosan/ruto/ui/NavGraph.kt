@@ -71,7 +71,7 @@ fun NavGraph(openDot: Boolean = false, previewId: String? = null, consumeDotRequ
         }
         composable("${Destinations.MULTI_TASK_PREVIEW}/shared/{id}") { entry ->
             val id = entry.arguments?.getString("id").orEmpty()
-            MultiTaskPreviewScreen(navController, emptyList(), previewId = id) {
+            MultiTaskPreviewScreen(emptyList(), previewId = id) {
                 if (navController.currentBackStackEntry === entry) navController.popBackStack()
             }
         }
@@ -83,7 +83,7 @@ fun NavGraph(openDot: Boolean = false, previewId: String? = null, consumeDotRequ
         ) { backStackEntry ->
             val displayIds = backStackEntry.arguments?.getString("displayIds")?.split(",")
                 ?.mapNotNull { it.toIntOrNull() } ?: emptyList()
-            MultiTaskPreviewScreen(navController, displayIds)
+            MultiTaskPreviewScreen(displayIds) { navController.popBackStack() }
         }
     }
     val navBackStackEntry by navController.currentBackStackEntryAsState()

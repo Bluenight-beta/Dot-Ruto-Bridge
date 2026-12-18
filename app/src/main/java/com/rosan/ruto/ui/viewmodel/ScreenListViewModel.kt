@@ -38,11 +38,12 @@ class ScreenListViewModel(private val deviceManager: DeviceManager) : ViewModel(
 
     init {
         viewModelScope.launch {
-            DotShareController.active.collectLatest { active ->
-                if (active == null) loadDisplays(showSpinner = false)
-                else combine(active.session.screen, active.session.preset) { screen, preset -> screen to preset }
-                    .collect { loadDisplays(showSpinner = false) }
-            }
+            combine(DotShareController.active, DotShareController.releases) { active, _ -> active }
+                .collectLatest { active ->
+                    if (active == null) loadDisplays(showSpinner = false)
+                    else combine(active.session.screen, active.session.preset) { screen, preset -> screen to preset }
+                        .collect { loadDisplays(showSpinner = false) }
+                }
         }
     }
 

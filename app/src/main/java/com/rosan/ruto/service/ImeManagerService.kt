@@ -6,6 +6,8 @@ import android.provider.Settings
 import androidx.annotation.Keep
 import com.rosan.installer.ext.service.ServiceManager
 import com.rosan.installer.ext.util.IInputMethodManagerUtil
+import com.rosan.ruto.dot.DotReason
+import com.rosan.ruto.dot.fail
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -108,7 +110,8 @@ class ImeManagerService @Keep constructor(
                     }
                     delay(50)
                 }
-                if (!accepted) return false
+                // No matching editor was available. A rejected commit returned false above.
+                if (!accepted) fail(DotReason.INPUT_UNAVAILABLE)
             }
             return true
         } finally {
