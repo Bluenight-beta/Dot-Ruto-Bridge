@@ -3,6 +3,8 @@
   <string name="dot_debug_scope">"Local debug access is separate: an authorised local client can explicitly request the main screen. The MCP tunnel cannot."</string>
   <string name="dot_accessibility_name">"Dot secondary display reader"</string>
   <string name="dot_accessibility_description">"Reads buttons and text on the shared secondary display. It does not read the main screen or allow taps or swipes. You can turn it off here at any time."</string>
+  <string name="dot_bubble_settings">"Bubble settings"</string>
+  <string name="dot_bubble_settings_unavailable">"Open notification settings for Dot Ruto Bridge in Android Settings."</string>
   <string name="dot_notice_owner">"Me"</string>
   <string name="dot_notice_secondary_title">"Dot received a secondary frame"</string>
   <string name="dot_notice_secondary_body">"Tap to open the read-only secondary display preview"</string>

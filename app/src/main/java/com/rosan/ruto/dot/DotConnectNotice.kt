@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.LocusId
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
@@ -14,6 +15,8 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
+import androidx.core.content.LocusIdCompat
+import androidx.core.graphics.drawable.IconCompat
 import com.rosan.ruto.R
 import com.rosan.ruto.ui.activity.DotPreviewBubbleActivity
 import com.rosan.ruto.ui.activity.MainActivity
@@ -83,12 +86,12 @@ internal object DotConnectNotice {
             return
         }
         shortcuts.launch {
-            val bubble = runCatching { bubbleNotice(context, manager, notice(), link.id) }.getOrNull()
+            val conversation = runCatching { conversationNotice(context, notice(), link.id) }.getOrNull()
             withContext(Dispatchers.Main.immediate) {
                 // The owner may have stopped or replaced this share during shortcut publication.
                 if (DotShareController.preview.value !== link || !link.current()) return@withContext
-                if (bubble != null) {
-                    if (runCatching { manager.notify(LISTENING, bubble) }.isSuccess) return@withContext
+                if (conversation != null) {
+                    if (runCatching { manager.notify(LISTENING, conversation) }.isSuccess) return@withContext
                     removeShortcut(context)
                 }
                 runCatching { manager.notify(LISTENING, notice().build()) }
@@ -97,22 +100,29 @@ internal object DotConnectNotice {
     }
 
     @RequiresApi(30)
-    private fun bubbleNotice(context: Context, manager: NotificationManager,
-                             builder: NotificationCompat.Builder, previewId: String): Notification? {
-        if (Build.VERSION.SDK_INT >= 31 && (!manager.areBubblesEnabled() ||
-                manager.bubblePreference == NotificationManager.BUBBLE_PREFERENCE_NONE)) return null
+    private fun conversationNotice(
+        context: Context, builder: NotificationCompat.Builder, previewId: String
+    ): Notification? {
+        // Android decides whether to bubble. Even with the app preference set to NONE,
+        // SystemUI needs the shortcut and metadata to offer the conversation's bubble button.
         val service = context.getSystemService(ShortcutManager::class.java) ?: return null
-        val owner = Person.Builder().setName(context.getString(R.string.dot_notice_owner)).build()
-        val agent = Person.Builder().setName("Dot").setBot(true).build()
+        val owner = Person.Builder().setKey("dot-local-owner")
+            .setName(context.getString(R.string.dot_notice_owner)).build()
+        val agent = Person.Builder().setKey("dot-assistant").setName("Dot").setBot(true)
+            .setIcon(IconCompat.createWithResource(context, R.drawable.ic_dot_launcher_shortcut)).build()
         val shortcut = ShortcutInfo.Builder(context, PREVIEW_SHORTCUT)
             .setShortLabel(context.getString(R.string.ruto_dot_preview))
             .setIcon(Icon.createWithResource(context, R.drawable.ic_dot_launcher_shortcut))
             .setIntent(DotPreviewBubbleActivity.intent(context, previewId))
             .setPersons(arrayOf(owner.toAndroidPerson(), agent.toAndroidPerson()))
+            .setLocusId(LocusId(PREVIEW_SHORTCUT))
             .setLongLived(true)
             .build()
-        val message = context.getString(R.string.dot_notice_secondary_title)
+        val message = context.getString(R.string.dot_notice_secondary_title) + "\n" +
+            context.getString(R.string.dot_notice_secondary_body)
         val notification = builder.setShortcutId(PREVIEW_SHORTCUT)
+            .setLocusId(LocusIdCompat(PREVIEW_SHORTCUT))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setStyle(NotificationCompat.MessagingStyle(owner).addMessage(message, System.currentTimeMillis(), agent))
             .setBubbleMetadata(NotificationCompat.BubbleMetadata.Builder(PREVIEW_SHORTCUT)
                 .setDesiredHeight(420).setAutoExpandBubble(false).setSuppressNotification(false).build())

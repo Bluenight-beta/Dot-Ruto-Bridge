@@ -265,6 +265,18 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (working && Build.VERSION.SDK_INT >= 30) {
+                        TextButton(onClick = {
+                            val settings = Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            if (runCatching { context.startActivity(settings) }.isFailure) {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                                }.onFailure { error = t(R.string.dot_bubble_settings_unavailable) }
+                            }
+                        }) { Text(t(R.string.dot_bubble_settings)) }
+                    }
                     if (link != null) actionFeedback?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     error?.let {
                         Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall)
