@@ -4,16 +4,32 @@
 
 | 版本 | 發布日期 | 主要變更 |
 | --- | --- | --- |
+| [Beta 3](#beta-3) | 2026-12-19 | 從桌面捷徑或分享卡叫出副螢幕泡泡 |
 | [Beta 2](#beta-2) | 2026-12-18 | 整合分享時效、加入通知泡泡與 App 相容模式 |
 | [Beta 1](#beta-1) | 2026-12-13 | 首次開放透過私人插件操作 Android 副螢幕 |
 
 ## 安裝與更新
 
-**Beta 2 無法覆蓋安裝 Beta 1。** 請先閱讀[安裝與更新指南](README.md#安裝與更新)，確認簽章限制與檔案用途。
+**Beta 3 無法覆蓋安裝 Beta 1 或 Beta 2。** 請先閱讀[安裝與更新指南](README.md#安裝與更新)，確認簽章限制與檔案用途。
 
 ### 首次連線
 
 [設定手機與 ChatGPT](ANDROID-PRIVATE-PLUGIN.md) · [用 Dot 或 Codex 部署私人插件](DEPLOY-PRIVATE-PLUGIN.md)
+
+## Beta 3
+
+**2026-12-19** · 預發布版 · [下載 v1.9.23-beta.3](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases/tag/v1.9.23-beta.3) · [原始碼](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/tree/v1.9.23-beta.3) · [真機驗收清單](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.3/docs/SMOKE-TEST.md)
+
+Android 版本 `1.9.23-beta.3`（40）。GitHub Actions 建置的 APK 使用獨立偵錯簽章，無法覆蓋安裝 Beta 1 或 Beta 2。解除安裝會清除本機資料。
+
+- Android 11 以上，首次讀取副螢幕後，長按桌面圖示或在分享卡選取「顯示副螢幕泡泡」。系統仍會依通知與對話設定決定是否展開。
+- 即使未允許泡泡，分享通知仍提供對話資訊，並保留唯讀預覽與停止分享按鈕。沒有新增權限，也不會寫入聯絡人。
+
+### 測試範圍
+
+- **已通過**　22 項單元測試、本機通訊與座標回歸、APK 完整性、簽章與權限比對。
+- **Android 14 模擬器**　以相同提交建置測試包，搭配離線模擬分享。從系統啟動器長按 App 圖示，選取捷徑後確認唯讀預覽從泡泡啟動。收合後觀察 3 秒，沒有新增取圖請求。禁止 App 泡泡或僅允許所選對話且未選取 Dot 時，手動請求均未展開泡泡。停止分享後，通知和動態對話捷徑均已清除。
+- **待驗證**　離線測試未提供真實副螢幕影像。分享卡按鈕的真機操作、各廠牌啟動器、Android 15 與 17 的顯示效果仍待驗證。
 
 ## Beta 2
 

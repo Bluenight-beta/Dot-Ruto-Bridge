@@ -12,11 +12,11 @@
 ## 安裝與更新
 
 > [!IMPORTANT]
-> **Beta 2 無法覆蓋安裝 Beta 1。** 兩版的套件名稱都是 `com.rosan.ruto.dotbridge`，偵錯簽章不同。解除安裝會清除本機資料。如需保留資料，請保留原安裝，另用測試裝置試用新版。
+> **GitHub 發布的 Beta 1、2、3 各自使用不同的偵錯簽章。** 套件名稱均為 `com.rosan.ruto.dotbridge`，無法跨簽章覆蓋安裝。解除安裝會清除本機資料。如需保留資料，請保留原安裝，另用測試裝置試用新版。
 
-在 Android 的「應用程式資訊」查看目前版本。[Beta 1](RELEASES.md#beta-1) 顯示為 **Ruto Dot Bridge**（1.9.23），[Beta 2](RELEASES.md#beta-2) 顯示為 **Dot Ruto Bridge**（1.9.23-beta.2）。
+在 Android 的「應用程式資訊」查看目前版本。[Beta 1](RELEASES.md#beta-1) 顯示為 **Ruto Dot Bridge**（1.9.23），[Beta 2](RELEASES.md#beta-2) 與 [Beta 3](RELEASES.md#beta-3) 顯示為 **Dot Ruto Bridge**，可用版本名稱的 `beta.2` 或 `beta.3` 區分。
 
-到 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases) 選定版本。初次安裝只需下載 APK。兩版均為可偵錯的測試版，請在 Android 8.0 以上的測試裝置使用，避免分享敏感畫面。
+到 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases) 選定版本。初次安裝只需下載 APK。各版均為可偵錯的測試版，請在 Android 8.0 以上的測試裝置使用，避免分享敏感畫面。
 
 | 發布頁檔案 | 用途 |
 | --- | --- |
@@ -28,18 +28,18 @@
 <details>
 <summary>如何核對下載的 APK？</summary>
 
-下載同一版的 APK 和 SHA256SUMS.txt，在下載目錄執行對應指令。以下以 Beta 2 為例。
+下載同一版的 APK 和 SHA256SUMS.txt，在下載目錄執行對應指令。以下以 Beta 3 為例。
 
 **Windows PowerShell**
 
 ```powershell
-Get-FileHash .\Dot-Ruto-Bridge-v1.9.23-beta.2-debug.apk -Algorithm SHA256
+Get-FileHash .\Dot-Ruto-Bridge-v1.9.23-beta.3-debug.apk -Algorithm SHA256
 ```
 
 **macOS 或 Linux**
 
 ```sh
-shasum -a 256 Dot-Ruto-Bridge-v1.9.23-beta.2-debug.apk
+shasum -a 256 Dot-Ruto-Bridge-v1.9.23-beta.3-debug.apk
 ```
 
 將結果與 SHA256SUMS.txt 中同名 APK 的校驗值比對，英文字母可忽略大小寫。若不一致，請勿安裝。
@@ -60,15 +60,17 @@ shasum -a 256 Dot-Ruto-Bridge-v1.9.23-beta.2-debug.apk
 
 | 版本 | MCP 隧道何時停止 |
 | --- | --- |
-| Beta 2 · 10 分鐘 | 從開始分享起算，與分享一起到期。重連不會重新計時。 |
-| Beta 2 · 手動停止前有效 | 沒有額外倒數。離開設定頁後仍在分享，App 結束執行或手機重啟後不會自動恢復。 |
+| Beta 2、3 · 10 分鐘 | 從開始分享起算，與分享一起到期。重連不會重新計時。 |
+| Beta 2、3 · 手動停止前有效 | 沒有額外倒數。離開設定頁後仍在分享，App 結束執行或手機重啟後不會自動恢復。 |
 | Beta 1 | 隧道另有 10 分鐘時限，即使手機仍在分享也可能斷線。 |
 
 更新 App 後，若工具或參數有變動，請在隧道連線時[重新整理工具](ANDROID-PRIVATE-PLUGIN.md#3-重新整理工具確認兩邊的權限)。沿用同一條隧道即可保留原插件。
 
 ## 預覽與停止
 
-首次取圖後，點分享通知即可在「螢幕控制」查看唯讀預覽。Beta 2 在支援的 Android 11 以上裝置也能從同一條通知展開泡泡。
+首次取圖後，點分享通知即可在「螢幕控制」查看唯讀預覽。從 Beta 2 起，支援泡泡的 Android 11 以上裝置也能從同一條通知展開泡泡。
+
+**Beta 3** 新增「顯示副螢幕泡泡」。長按桌面上的 App 圖示選取捷徑，或在分享卡按同名按鈕。此操作只會請求展開目前的唯讀預覽，不會開始分享或切換螢幕。若系統未展開，請查看[泡泡設定](FAQ.md#看得到通知卻沒有泡泡按鈕)。
 
 | 操作 | 結果 |
 | --- | --- |

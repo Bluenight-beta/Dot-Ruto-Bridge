@@ -31,12 +31,12 @@
 - **副螢幕管理**　分享現有的副螢幕，或授權 Ruto 為這次任務建立臨時螢幕。Ruto 會等到畫面可讀才回報就緒，重連時優先沿用同一塊螢幕。
 - **按需讀取**　只需辨識文字或按鈕時，可以單獨讀取無障礙節點。需要視覺資訊時，才擷取單張畫面或高解析度細節。
 - **操作驗證**　開放操作權限後，助理可以啟動 App、點按、滑動、輸入文字和導覽。每次輸入都需要當前畫面的一次性憑據，Android 端會再次核對分享狀態與操作目標。
-- **預覽與停止**　首次取圖後，點分享通知即可在「螢幕控制」查看唯讀預覽。停止分享會斷開隧道、撤銷操作憑據，並回收本次建立的臨時螢幕。手動選取的螢幕會保留。
+- **預覽與停止**　首次取圖後，點分享通知可查看唯讀預覽。Android 11 以上也可從分享卡或長按桌面圖示選擇「顯示副螢幕泡泡」。停止分享會斷開隧道、撤銷操作憑據，並回收本次建立的臨時螢幕。手動選取的螢幕會保留。
 
 ## 快速開始
 
 > [!IMPORTANT]
-> GitHub 上的 Beta 1 和 Beta 2 使用不同的偵錯簽章。**Beta 2 無法直接覆蓋安裝 Beta 1**。請先查看[更新方式](docs/README.md#安裝與更新)，保留原有資料。
+> **Beta 3 無法直接覆蓋安裝舊版。** GitHub 各預發布版使用不同的偵錯簽章。請先查看[更新方式](docs/README.md#安裝與更新)，保留原有資料。
 
 1. 從 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases) 下載 Android **APK · Debug**，安裝到測試裝置。啟動 [Shizuku](https://shizuku.rikka.app/guide/setup/) 並授權應用程式。
 2. 依[私人插件接入指南](docs/ANDROID-PRIVATE-PLUGIN.md)設定手機分享和 ChatGPT 連線。也可以讓 [Dot 或 Codex 協助設定](docs/DEPLOY-PRIVATE-PLUGIN.md)。
@@ -50,7 +50,7 @@ MCP 工具只操作已授權的副螢幕，失敗時不會在主螢幕重試。�
 
 ## 從原始碼建置
 
-要重現發布版，請先選取對應的[版本標籤](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/tags)。例如，Beta 2 的原始碼位於 [v1.9.23-beta.2](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/tree/v1.9.23-beta.2)，與 `main` 的程式碼不同。
+要重現發布版，請先選取對應的[版本標籤](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/tags)。例如，Beta 3 的原始碼位於 [v1.9.23-beta.3](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/tree/v1.9.23-beta.3)，與 `main` 的程式碼不同。
 
 準備 JDK 21 和 Android SDK 36，設定 `JAVA_HOME` 與 `ANDROID_HOME`，在儲存庫根目錄執行以下指令。
 
@@ -66,7 +66,7 @@ APK 輸出至 `app/build/outputs/apk/debug/app-debug.apk`。依賴已快取時�
 
 ## 驗證狀態
 
-[Beta 2](docs/RELEASES.md#beta-2) 和 [Beta 1](docs/RELEASES.md#beta-1) 各自列出已通過的測試與已知限制。Android 14 模擬器已辨識 Beta 2 的通知泡泡。實際展開與收合、第三方 App 跳頁，以及實機耗電和延遲仍待驗證。
+[Beta 3 測試記錄](docs/RELEASES.md#beta-3)說明通知與桌面捷徑的驗證範圍。各廠牌的泡泡顯示、第三方 App 跳頁與實機效能仍待驗證。歷史版本請見[更新日誌](docs/RELEASES.md)。
 
 回報問題前，請先查看[常見問題](docs/FAQ.md)和對應版本的驗收清單。請移除連線資訊、憑證與私人畫面。
 
@@ -75,6 +75,8 @@ APK 輸出至 `app/build/outputs/apk/debug/app-debug.apk`。依賴已快取時�
 本專案衍生自 [Ruto-GLM](https://github.com/iamr0s/Ruto-GLM/tree/24e54ff550719dbc1e083c41238b45255ea80e12)，感謝 iamr0s 與上游貢獻者建立 Android 多工與虛擬螢幕框架。
 
 感謝 [Shizuku](https://shizuku.rikka.app/) 與 [Open-AutoGLM](https://github.com/zai-org/Open-AutoGLM) 專案。[Ruto Phone MCP](https://github.com/iamr0s/ruto-phone-mcp) 提供早期讀圖與操作的實作參考，[DroidBridge](https://github.com/zephyr7030/DroidBridge) 提供手機端 MCP 與出站隧道的設計參考。
+
+感謝 GraceThings 的 [Bubble Notice](https://github.com/GraceThings/bubble-notice-android)。副螢幕預覽參考了該專案透過 Android 對話通知與桌面捷徑手動叫出泡泡的設計。
 
 ## 授權條款
 
