@@ -4,23 +4,23 @@ on:
   workflow_dispatch:
     inputs:
       release_id:
-        description: Numeric ID of the empty beta.2 prerelease draft
+        description: Numeric ID of the empty beta.3 prerelease draft
         type: string
         required: true
 
 # Only stage the reviewed source in the existing beta draft. Publication is separate.
 permissions: {}
-concurrency: stage-dot-ruto-1-9-23-beta-2
+concurrency: stage-dot-ruto-1-9-23-beta-3
 env:
-  SOURCE_SHA: ${{ github.sha }}
-  TAG: v1.9.23-beta.2
+  SOURCE_SHA: 4b1f17681a02956ab13fa06a7ed40b8e892f505d
+  TAG: v1.9.23-beta.3
   RELEASE_ID: ${{ inputs.release_id }}
-  APK: Dot-Ruto-Bridge-v1.9.23-beta.2-debug.apk
-  TEMPLATE: Dot-Ruto-Bridge-v1.9.23-beta.2-private-plugin-skill-template.zip
+  APK: Dot-Ruto-Bridge-v1.9.23-beta.3-debug.apk
+  TEMPLATE: Dot-Ruto-Bridge-v1.9.23-beta.3-private-plugin-skill-template.zip
 
 jobs:
   build:
-    if: github.repository_id == '1494591612' && github.ref == 'refs/heads/fix/dot-share-lifetime'
+    if: github.repository_id == '1494591612' && github.ref == 'refs/heads/fix/dot-preview-conversation'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -48,7 +48,7 @@ jobs:
           "$tools/zipalign" -c 4 "out/$APK"
           "$tools/apksigner" verify --print-certs "out/$APK" | grep -F 'CN=Android Debug'
           "$tools/aapt2" dump badging "out/$APK" > "$RUNNER_TEMP/badging"
-          grep -F "package: name='com.rosan.ruto.dotbridge' versionCode='39' versionName='1.9.23-beta.2'" "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.rosan.ruto.dotbridge' versionCode='40' versionName='1.9.23-beta.3'" "$RUNNER_TEMP/badging"
           grep -Fx "application-label:'Dot Ruto Bridge'" "$RUNNER_TEMP/badging"
           grep -Fx 'application-debuggable' "$RUNNER_TEMP/badging"
       - name: Package only the portable skill and its license
