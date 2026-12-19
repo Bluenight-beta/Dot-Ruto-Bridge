@@ -4,6 +4,10 @@
   <string name="dot_debug_scope">"本地调试有独立权限：已授权的本地客户端可以明确请求主屏，MCP 隧道不可以。"</string>
   <string name="dot_accessibility_name">"Dot 副屏读取"</string>
   <string name="dot_accessibility_description">"读取共享副屏上的按钮与文字，不读取主屏，也不授予点击或滑动权限。你可以随时在这里关闭。"</string>
+  <string name="dot_show_bubble">"显示副屏气泡"</string>
+  <string name="dot_bubble_wait">"请先开始分享，等待助手读取副屏。"</string>
+  <string name="dot_bubble_hint">"如果气泡没有出现，请点通知上的气泡按钮或检查气泡通知设置。"</string>
+  <string name="dot_bubble_unavailable">"无法请求气泡，请检查分享状态和通知设置。"</string>
   <string name="dot_bubble_settings">"气泡通知设置"</string>
   <string name="dot_bubble_settings_unavailable">"请在 Android 系统设置中打开 Dot Ruto Bridge 的通知设置。"</string>
   <string name="dot_notice_owner">"我"</string>

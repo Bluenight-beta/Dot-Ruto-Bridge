@@ -4,6 +4,10 @@
   <string name="dot_debug_scope">"本機除錯有獨立權限：已授權的本機用戶端可明確請求主螢幕，MCP 隧道不可以。"</string>
   <string name="dot_accessibility_name">"Dot 副螢幕讀取"</string>
   <string name="dot_accessibility_description">"讀取分享的副螢幕上的按鈕與文字，不讀取主螢幕，也不授予點按或滑動權限。你可隨時在這裡關閉。"</string>
+  <string name="dot_show_bubble">"顯示副螢幕泡泡"</string>
+  <string name="dot_bubble_wait">"請先開始分享，等待助理讀取副螢幕。"</string>
+  <string name="dot_bubble_hint">"若未出現泡泡，請點通知上的泡泡按鈕或檢查泡泡通知設定。"</string>
+  <string name="dot_bubble_unavailable">"無法請求泡泡，請檢查分享狀態和通知設定。"</string>
   <string name="dot_bubble_settings">"泡泡通知設定"</string>
   <string name="dot_bubble_settings_unavailable">"請在 Android 系統設定中開啟 Dot Ruto Bridge 的通知設定。"</string>
   <string name="dot_notice_owner">"我"</string>

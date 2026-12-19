@@ -45,6 +45,7 @@ import com.rosan.ruto.device.DeviceManager
 import com.rosan.ruto.dot.DotAdbPresence
 import com.rosan.ruto.dot.DotDisplayPreset
 import com.rosan.ruto.dot.DotScreen
+import com.rosan.ruto.dot.DotConnectNotice
 import com.rosan.ruto.dot.DotShareController
 import com.rosan.ruto.dot.DotMcpTunnel
 import com.rosan.ruto.dot.DotMcpCredentialStore
@@ -266,6 +267,10 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                         )
                     }
                     if (working && Build.VERSION.SDK_INT >= 30) {
+                        TextButton(onClick = {
+                            val preview = DotShareController.preview.value
+                            scope.launch { DotConnectNotice.requestBubble(context, preview) }
+                        }) { Text(t(R.string.dot_show_bubble)) }
                         TextButton(onClick = {
                             val settings = Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS)
                                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
