@@ -10,8 +10,8 @@
   <string name="dot_bubble_settings">"Bubble settings"</string>
   <string name="dot_bubble_settings_unavailable">"Open notification settings for Dot Ruto Bridge in Android Settings."</string>
   <string name="dot_notice_owner">"Me"</string>
-  <string name="dot_notice_secondary_title">"Dot received a secondary frame"</string>
-  <string name="dot_notice_secondary_body">"Tap to open the read-only secondary display preview"</string>
+  <string name="dot_notice_secondary_title">"Secondary display shared"</string>
+  <string name="dot_notice_secondary_body">"Tap to preview or take over"</string>
   <string name="dot_notice_main_channel">"Dot display activity"</string>
   <string name="dot_notice_main_title">"Local debug client read the main screen"</string>
   <string name="dot_notice_main_body">"This was the main screen, not the secondary display. Stop sharing if it is no longer needed."</string>
@@ -24,4 +24,19 @@
   <string name="dot_notice_debug_body">"Android debugging uses its own permission, separate from sharing."</string>
   <string name="dot_display_temporary">"Dot · Temporary secondary display"</string>
   <string name="dot_preview_not_available">"The shared secondary display is unavailable."</string>
+  <string name="dot_owner_active">"You’re in control"</string>
+  <string name="dot_owner_hint">"Remote viewing and input are paused. Open the display to hand back control."</string>
+  <string name="dot_view_only">"Preview"</string>
+  <string name="dot_hand_back">"Hand back"</string>
+  <string name="dot_take_over">"Take over"</string>
+  <string name="dot_touch">"Touch display"</string>
+  <string name="dot_move">"Move or zoom preview"</string>
+  <string name="dot_action_rejected">"Could not confirm the action. Check the current screen."</string>
+  <string name="dot_open_display">"Open secondary display"</string>
+  <string name="dot_no_target">"Sharing · No ready display"</string>
+  <string name="dot_help_title">"Dot needs your help"</string>
+  <string name="dot_help_decision">"Remote access paused. Open the display to make a choice."</string>
+  <string name="dot_help_verification">"Remote access paused. Complete verification yourself on the phone."</string>
+  <string name="dot_help_blocked">"Remote access paused. Open the display to handle a blocked step."</string>
+  <string name="dot_help_uncertain">"Remote access paused. Check whether the last step went through before continuing."</string>
 </resources>

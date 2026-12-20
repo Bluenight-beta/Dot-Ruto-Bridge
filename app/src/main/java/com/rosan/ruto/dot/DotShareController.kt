@@ -1,8 +1,10 @@
 package com.rosan.ruto.dot
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import com.rosan.ruto.device.DeviceManager
+import com.rosan.ruto.service.display.DotDisplayPolicy
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +34,7 @@ internal object DotShareController {
     class Preview(val session: DotShareSession, val target: DotScreen) {
         // A local UI reference only. Never pass a display ID or the socket credential in an intent.
         val id = UUID.randomUUID().toString()
+        var announced = false
         fun current() = active.value?.let { it.session === session && it.server.isActive && session.target === target } == true
     }
 
@@ -47,7 +50,7 @@ internal object DotShareController {
     // UI calls start/stop on the main thread. The socket stays on its own worker.
     fun start(context: Context, device: DeviceManager, target: DotScreen?, canCreate: Boolean,
               stayOn: Boolean, canInteract: Boolean, preset: DotDisplayPreset = DotDisplayPreset.PORTRAIT_NATIVE,
-              compatibilityMode: Boolean = false) {
+              compatibilityMode: Boolean = DotDisplayPolicy.useCompatibility(canCreate, Build.VERSION.SDK_INT)) {
         require(target != null || canCreate)
         require(!compatibilityMode || canCreate)
         if (mutableActive.value != null) return
@@ -67,20 +70,31 @@ internal object DotShareController {
             }
         }, { next.snapshot(full = true) }, gesture, { next.nodes() },
             if (canCreate) DotSnapshotServer.Preset { key ->
-                DotDisplayPreset.entries.firstOrNull { it.key == key }?.let(next::changePreset) == true
-            } else null, { next.observe() }, null, SystemClock::elapsedRealtimeNanos)
+                DotDisplayPreset.entries.firstOrNull { it.key == key }?.let(next::debugPreset) == true
+            } else null, { next.observe() }, null, SystemClock::elapsedRealtimeNanos, next::socketGuard)
         val entry = Active(app, next, server, canCreate, stayOn, canInteract)
         mutableActive.value = entry
         DotConnectNotice.listening(app)
         entry.notice = scope.launch {
-            combine(next.screen, next.lastRead) { screen, read -> screen to read }.collect { (screen, read) ->
-                if (mutableActive.value !== entry || !server.isActive || screen !== next.target) return@collect
-                if (mutablePreview.value?.target === screen) return@collect
-                val link = if (screen != null && read === screen) Preview(next, screen) else null
-                if (link == null && mutablePreview.value == null) return@collect
-                mutablePreview.value = link
-                DotConnectNotice.listening(app, link)
-            }
+            var announced: Preview? = null
+            var announcedTurn: DotControl? = null
+            combine(next.screen, next.lastRead, next.control) { screen, read, turn -> Triple(screen, read, turn) }
+                .collect { (screen, read, turn) ->
+                    if (mutableActive.value !== entry || !server.isActive ||
+                        screen !== next.target || turn !== next.control.value) return@collect
+                    // Keep the local entry usable even before the first remote read or after a
+                    // disconnect. Only announce a conversation after an actual read, a local takeover or a request for help.
+                    val link = screen?.let {
+                        mutablePreview.value?.takeIf { it.target === screen } ?: Preview(next, screen)
+                    }
+                    mutablePreview.value = link
+                    val notice = link?.takeIf { read === screen || turn.paused || announced === it }
+                    if (notice === announced && (notice == null || announcedTurn === turn)) return@collect
+                    notice?.announced = true
+                    announced = notice
+                    announcedTurn = turn
+                    DotConnectNotice.listening(app, notice)
+                }
         }
         server.onClosed {
             scope.launch { if (mutableActive.value === entry) stop() }
@@ -107,7 +121,8 @@ internal object DotShareController {
             prepareApp = if (entry.canInteract && entry.canCreate) entry.session::prepareAppForMcp else null,
             sendGesture = if (entry.canInteract) entry.session::gestureForMcp else null,
             sendText = if (entry.canInteract) entry.session::textForMcp else null,
-            navigate = if (entry.canInteract) entry.session::navigateForMcp else null
+            navigate = if (entry.canInteract) entry.session::navigateForMcp else null,
+            requestHelp = if (entry.canInteract) entry.session::requestHelpForMcp else null
         )
     }
 

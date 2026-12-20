@@ -1,6 +1,6 @@
 # 用 Dot 或 Codex 部署私人插件
 
-[專案首頁](../README.md) · [Android 端設定](ANDROID-PRIVATE-PLUGIN.md) · [下載技能範本](https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/releases)
+[專案首頁](../README.md) · [使用手冊](README.md) · [更新日誌](RELEASES.md) · [常見問題](FAQ.md)
 
 將這頁交給具備插件管理功能的 Dot 或 Codex，讓助理為你的 Ruto 連線設定私人插件。`secondary-screen` 技能說明何時讀圖、如何核對操作結果，以及何時應該停手。MCP 工具由手機提供。
 
@@ -11,10 +11,10 @@
 
 ```text
 請依這份指南在我目前的帳戶或工作區部署 Dot Ruto Bridge 私人插件。
-https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/blob/main/docs/DEPLOY-PRIVATE-PLUGIN.md
+https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/main/docs/DEPLOY-PRIVATE-PLUGIN.md
 
 先檢查我選取的插件。若已連接 Ruto，保留原有連線、權限與其他技能，
-合併範本的 secondary-screen 技能。內容相同就不必更新。
+合併範本的 secondary-screen 技能與關鍵字。內容相同就不必更新。
 若尚無插件，使用我在平台選定的 Ruto 隧道建立一個私人插件。
 找不到指定連線、缺少編輯權或無法辨識目標時，列出尚缺的設定並停下。
 不要另建伺服器、公開分享、索取金鑰或在部署時操作手機。
@@ -23,22 +23,22 @@ https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/blob/main/docs/DEPLOY-PRIVATE
 
 ## 下載與匯入
 
-在 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge-/releases) 選擇檔名以 `-private-plugin-skill-template.zip` 結尾的**私人插件技能範本**，將 ZIP 和上方指令交給助理。也可讓助理直接讀取儲存庫內的檔案。APK 供 Android 安裝，GitHub 自動產生的 Source code 包含完整專案。
+在 [GitHub Releases](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases) 選擇檔名以 `-private-plugin-skill-template.zip` 結尾的**私人插件技能範本**，將 ZIP 和上方指令交給助理。若要同步最新技能，請用下表的目前版本，並以連線實際提供的工具為準。若需對照特定 APK，請選擇與 APK 相同的版本標籤。APK 供 Android 安裝，GitHub 自動產生的 Source code 包含完整專案。
 
 | 檔案 | 用途 |
 | --- | --- |
 | [plugin.json](dot-ruto-bridge/plugin.json) | 新插件的名稱、說明與圖示設定。範本版本獨立於 Android 版本。 |
-| [skills/secondary-screen/SKILL.md](dot-ruto-bridge/skills/secondary-screen/SKILL.md) | 讓助理依照手機當次授權，選擇工具、驗證畫面、處理重連及回收。 |
+| [目前的 SKILL.md](dot-ruto-bridge/skills/secondary-screen/SKILL.md) · [Beta 2](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.2/docs/dot-ruto-bridge/skills/secondary-screen/SKILL.md) · [Beta 1](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.1/docs/dot-ruto-bridge/skills/secondary-screen/SKILL.md) | 讓助理依照手機當次授權，選擇工具、驗證畫面、處理重連及回收。 |
 | [assets/dot.svg](dot-ruto-bridge/assets/dot.svg) | 與 Android 端 Dot 捷徑一致的圖示。 |
 
-範本不含 `mcp.json`、帳戶綁定或隧道設定。支援匯入插件的環境可直接載入 ZIP 取得技能，仍需接上自己的 Ruto MCP 工具。已有插件時，僅合併技能，避免建立第二個插件。請勿將綁定後的私人副本上傳至公開儲存庫。
+範本不含 `mcp.json`、帳戶綁定或隧道設定。支援匯入插件的環境可直接載入 ZIP 取得技能，仍需接上自己的 Ruto MCP 工具。已有插件時，僅合併技能與關鍵字，避免建立第二個插件。請勿將綁定後的私人副本上傳至公開儲存庫。
 
 ## 部署流程
 
 ### 更新已連接 Ruto 的插件
 
 1. 用使用者選取的插件或其管理連結核對身分、擁有者、可見性和目前版本。若有多個同名插件，先請使用者選取。已有連線就沿用，避免重複建立。
-2. 讀取現有清單和技能。若插件由 App 管理，保留 App 綁定、MCP 設定、介面、預設提示及權限。只合併 `skills/secondary-screen/SKILL.md`，保留原有的自訂限制與其他技能。
+2. 讀取現有清單和技能。若插件由 App 管理，保留 App 綁定、MCP 設定、介面、預設提示及權限。合併 `skills/secondary-screen/SKILL.md` 和 `plugin.json` 的 `keywords`，保留原有的關鍵字、自訂限制與其他技能。不要用範本清單覆蓋已綁定的插件。
 3. 有實質變更才依目前版本遞增版號。用讀取時的版本作為更新條件，將變更存回原插件。若版本已變動，重新比對。更新後讀回技能，確認連線和可見性未變。
 
 ### 首次建立私人插件

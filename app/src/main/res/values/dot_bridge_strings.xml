@@ -96,9 +96,8 @@
   <string name="dot_bridge_101">"Waits for a secondary display and never falls back to the main screen."</string>
   <string name="dot_bridge_102">"Share only the secondary display I select"</string>
   <string name="dot_bridge_103">"Dot cannot create or close displays. The control switch below governs input."</string>
-  <string name="dot_compat_title">"App compatibility (experimental)"</string>
-  <string name="dot_compat_hint">"For this share, ask Android to trust the private secondary display so new app pages can stay there. Main display mirroring stays off. Some devices may reject this mode."</string>
-  <string name="dot_compat_active">"Experimental app compatibility enabled for this share"</string>
+  <string name="dot_compat_hint">"Android will be asked to trust the private temporary display to help keep new pages there. Main display mirroring stays off. Some devices may refuse creation."</string>
+  <string name="dot_compat_active">"Private temporary display · App compatibility requested"</string>
   <string name="dot_bridge_104">"Allow secondary display control"</string>
   <string name="dot_bridge_105">"Let Dot open installed apps, tap, swipe, navigate and type in focused fields on this secondary display. This also applies over MCP."</string>
   <string name="dot_bridge_106">"Create a secondary display in Ruto, then come back and select it."</string>

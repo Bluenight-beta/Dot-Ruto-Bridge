@@ -96,9 +96,8 @@
   <string name="dot_bridge_101">"沒有副螢幕時保持待命，不會自動切到主螢幕。"</string>
   <string name="dot_bridge_102">"僅分享我選的副螢幕"</string>
   <string name="dot_bridge_103">"Dot 不能建立或釋放副螢幕。能否操作由下方開關決定。"</string>
-  <string name="dot_compat_title">"App 相容模式（實驗）"</string>
-  <string name="dot_compat_hint">"僅本次分享，請求 Android 將臨時副螢幕設為受信任的私人顯示器，嘗試讓新頁面留在副螢幕。不會鏡像主螢幕，部分裝置可能拒絕建立。"</string>
-  <string name="dot_compat_active">"本次分享已選擇實驗性 App 相容模式"</string>
+  <string name="dot_compat_hint">"臨時副螢幕預設請求 Android 信任，幫助新頁面留在副螢幕。副螢幕維持私有，禁止自動鏡像。部分裝置可能拒絕建立。"</string>
+  <string name="dot_compat_active">"私人臨時副螢幕 · 已請求 App 相容模式"</string>
   <string name="dot_bridge_104">"允許操作副螢幕"</string>
   <string name="dot_bridge_105">"分享期間，Dot 可在副螢幕開啟已安裝的 App、點按、滑動、導覽或在取得焦點的欄位輸入文字。MCP 隧道沿用相同權限。"</string>
   <string name="dot_bridge_106">"先在 Ruto 建一塊副螢幕，再回來選。"</string>

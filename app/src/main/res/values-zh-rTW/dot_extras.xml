@@ -11,8 +11,8 @@
   <string name="dot_bubble_settings">"泡泡通知設定"</string>
   <string name="dot_bubble_settings_unavailable">"請在 Android 系統設定中開啟 Dot Ruto Bridge 的通知設定。"</string>
   <string name="dot_notice_owner">"我"</string>
-  <string name="dot_notice_secondary_title">"Dot 已讀取副螢幕"</string>
-  <string name="dot_notice_secondary_body">"點這裡開啟唯讀副螢幕預覽"</string>
+  <string name="dot_notice_secondary_title">"正在分享副螢幕"</string>
+  <string name="dot_notice_secondary_body">"點此預覽或接管副螢幕"</string>
   <string name="dot_notice_main_channel">"Dot 螢幕活動"</string>
   <string name="dot_notice_main_title">"本機除錯用戶端已讀取主螢幕"</string>
   <string name="dot_notice_main_body">"這是主螢幕，不是副螢幕。不需要時請停止分享。"</string>
@@ -25,4 +25,19 @@
   <string name="dot_notice_debug_body">"Android 偵錯有獨立權限，不受分享開關控制。"</string>
   <string name="dot_display_temporary">"Dot · 臨時副螢幕"</string>
   <string name="dot_preview_not_available">"無法存取分享的副螢幕。"</string>
+  <string name="dot_owner_active">"你正在操作"</string>
+  <string name="dot_owner_hint">"遠端檢視與操作已暫停。開啟副螢幕可交還給 Dot。"</string>
+  <string name="dot_view_only">"唯讀預覽"</string>
+  <string name="dot_hand_back">"交還給 Dot"</string>
+  <string name="dot_take_over">"我來操作"</string>
+  <string name="dot_touch">"切換至觸控"</string>
+  <string name="dot_move">"移動或縮放預覽"</string>
+  <string name="dot_action_rejected">"操作結果未確認，請查看目前畫面。"</string>
+  <string name="dot_open_display">"開啟副螢幕"</string>
+  <string name="dot_no_target">"分享中 · 副螢幕尚未就緒"</string>
+  <string name="dot_help_title">"Dot 等你接手"</string>
+  <string name="dot_help_decision">"遠端查看和操作已暫停。請開啟副螢幕，親自選擇下一步。"</string>
+  <string name="dot_help_verification">"遠端查看和操作已暫停。請在手機上自行完成驗證。"</string>
+  <string name="dot_help_blocked">"遠端查看和操作已暫停。請開啟副螢幕，處理卡住的步驟。"</string>
+  <string name="dot_help_uncertain">"遠端查看和操作已暫停。請先核對上一步是否完成，避免重複送出。"</string>
 </resources>

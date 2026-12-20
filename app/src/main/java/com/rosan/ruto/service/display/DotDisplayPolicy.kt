@@ -10,6 +10,8 @@ internal object DotDisplayPolicy {
     private const val VIRTUAL_DISPLAY_FLAG_TRUSTED = 1 shl 10
     private const val FLAG_TRUSTED = 1 shl 7
 
+    fun useCompatibility(temporary: Boolean, sdk: Int) = temporary && sdk >= Build.VERSION_CODES.S
+
     fun flags(compatibility: Boolean, sdk: Int): Int {
         if (!compatibility) return 0
         if (sdk < Build.VERSION_CODES.S) throw UnsupportedOperationException()

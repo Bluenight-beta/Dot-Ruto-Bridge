@@ -56,7 +56,11 @@ fun NavGraph(openDot: Boolean = false, previewId: String? = null, consumeDotRequ
         composable(Destinations.CONVERSATION_LIST) {
             ConversationListScreen(navController, insets)
         }
-        composable("dot-bridge") { DotBridgeScreen(onClose = { navController.popBackStack() }) }
+        composable("dot-bridge") {
+            DotBridgeScreen(onClose = { navController.popBackStack() }) { id ->
+                navController.navigate("${Destinations.MULTI_TASK_PREVIEW}/shared/$id") { launchSingleTop = true }
+            }
+        }
         composable(Destinations.LLM_MODEL_LIST) {
             LlmModelListScreen(navController, insets)
         }

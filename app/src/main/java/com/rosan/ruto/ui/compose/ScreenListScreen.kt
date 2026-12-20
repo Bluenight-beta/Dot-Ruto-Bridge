@@ -1,6 +1,7 @@
 package com.rosan.ruto.ui.compose
 
 import com.rosan.ruto.R
+import com.rosan.ruto.dot.DotShareController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -77,7 +78,10 @@ fun ScreenListScreen(navController: NavController, insets: WindowInsets) {
     val isInSelectionMode = selectedDisplayIds.isNotEmpty()
 
     val navigateToMultiTask = { ids: List<Int> ->
-        if (ids.isNotEmpty()) {
+        val shared = DotShareController.preview.value
+        if (shared != null && shared.current() && ids.singleOrNull() == shared.target.id) {
+            navController.navigate("${Destinations.MULTI_TASK_PREVIEW}/shared/${shared.id}")
+        } else if (ids.isNotEmpty()) {
             val idsString = ids.joinToString(",")
             navController.navigate("${Destinations.MULTI_TASK_PREVIEW}/$idsString")
         }

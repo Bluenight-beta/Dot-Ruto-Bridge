@@ -46,6 +46,7 @@ import com.rosan.ruto.dot.DotAdbPresence
 import com.rosan.ruto.dot.DotDisplayPreset
 import com.rosan.ruto.dot.DotScreen
 import com.rosan.ruto.dot.DotConnectNotice
+import com.rosan.ruto.dot.messageRes
 import com.rosan.ruto.dot.DotShareController
 import com.rosan.ruto.dot.DotMcpTunnel
 import com.rosan.ruto.dot.DotMcpCredentialStore
@@ -71,7 +72,7 @@ fun DotAvatar() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DotBridgeScreen(onClose: () -> Unit) {
+fun DotBridgeScreen(onClose: () -> Unit, onPreview: (String) -> Unit) {
     val device = koinInject<DeviceManager>()
     val context = LocalContext.current
     fun t(id: Int, vararg args: Any) = context.getString(id, *args)
@@ -119,7 +120,10 @@ fun DotBridgeScreen(onClose: () -> Unit) {
     var targets by remember { mutableStateOf<List<DotScreen>>(emptyList()) }
     var selected by remember { mutableStateOf<DotScreen?>(null) }
     var dynamic by rememberSaveable { mutableStateOf(true) }
-    var compatibilityMode by remember { mutableStateOf(false) }
+    val preview by DotShareController.preview.collectAsState()
+    val turn = link?.session?.control?.collectAsState()?.value
+    val owner = turn?.owner == true
+    val request = turn?.request
     var defaultPreset by rememberSaveable { mutableStateOf(DotDisplayPreset.PORTRAIT_NATIVE.name) }
     val preset = DotDisplayPreset.valueOf(defaultPreset)
     val inactivePreset = remember(preset) { kotlinx.coroutines.flow.MutableStateFlow(preset) }
@@ -166,7 +170,10 @@ fun DotBridgeScreen(onClose: () -> Unit) {
     }
     val phase = when {
         link == null -> t(R.string.dot_bridge_007)
-        target == null || lastRead != target -> t(R.string.dot_bridge_008)
+        request != null -> t(R.string.dot_help_title)
+        owner -> t(R.string.dot_owner_active)
+        target == null -> t(R.string.dot_no_target)
+        lastRead != target -> t(R.string.dot_bridge_008)
         else -> t(R.string.dot_bridge_009)
     }
     Scaffold(
@@ -207,6 +214,9 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                     Text(t(R.string.dot_bridge_028), style = MaterialTheme.typography.labelLarge)
                     Text(when {
                         adbChannel != null -> t(R.string.dot_bridge_029, debugLabel)
+                        request != null -> t(R.string.dot_help_title)
+                        owner -> t(R.string.dot_owner_active)
+                        link != null && target == null -> t(R.string.dot_no_target)
                         working -> t(R.string.dot_bridge_030)
                         link != null -> t(R.string.dot_bridge_031)
                         else -> t(R.string.dot_bridge_032)
@@ -218,7 +228,9 @@ fun DotBridgeScreen(onClose: () -> Unit) {
             Card(Modifier.fillMaxWidth(), colors = stateColors) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(t(R.string.dot_bridge_034), style = MaterialTheme.typography.titleMedium)
-                    if (link?.canCreate ?: dynamic)
+                    if (request != null) Text(t(request.reason.messageRes), style = MaterialTheme.typography.bodySmall)
+                    else if (owner) Text(t(R.string.dot_owner_hint), style = MaterialTheme.typography.bodySmall)
+                    else if (link?.canCreate ?: dynamic)
                         Text(t(R.string.dot_bridge_035), style = MaterialTheme.typography.bodySmall)
                     else Text(t(R.string.dot_bridge_102), style = MaterialTheme.typography.bodySmall)
                     if (link == null && configuredMcp != null)
@@ -248,8 +260,7 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                                 error = t(R.string.dot_bridge_046)
                             } else try {
                                 DotShareController.start(context, device, if (dynamic) null else selected,
-                                    dynamic, stayOn, allowInput, preset, compatibilityMode = dynamic && compatibilityMode)
-                                compatibilityMode = false
+                                    dynamic, stayOn, allowInput, preset)
                                 configuredMcp?.let { (id, key) ->
                                     mcpStartError = !DotShareController.startMcp(id, key)
                                 }
@@ -266,10 +277,15 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (working && Build.VERSION.SDK_INT >= 30) {
+                    preview?.takeIf { it.current() }?.let { entry ->
+                        TextButton(onClick = { if (entry.current()) onPreview(entry.id) }) {
+                            Text(t(R.string.dot_open_display))
+                        }
+                    }
+                    if ((working || turn?.paused == true) && Build.VERSION.SDK_INT >= 30) {
                         TextButton(onClick = {
-                            val preview = DotShareController.preview.value
-                            scope.launch { DotConnectNotice.requestBubble(context, preview) }
+                            val current = DotShareController.preview.value
+                            scope.launch { DotConnectNotice.requestBubble(context, current) }
                         }) { Text(t(R.string.dot_show_bubble)) }
                         TextButton(onClick = {
                             val settings = Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS)
@@ -452,18 +468,11 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                         Column(Modifier.selectableGroup()) {
                             DotOption(dynamic, { dynamic = true; selected = null }, t(R.string.dot_bridge_100),
                                 t(R.string.dot_bridge_101))
-                            DotOption(!dynamic, { dynamic = false; compatibilityMode = false },
+                            DotOption(!dynamic, { dynamic = false },
                                 t(R.string.dot_bridge_102), t(R.string.dot_bridge_103))
                         }
                         if (dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(t(R.string.dot_compat_title))
-                                    Text(t(R.string.dot_compat_hint), style = MaterialTheme.typography.bodySmall)
-                                }
-                                Switch(checked = compatibilityMode, onCheckedChange = { compatibilityMode = it })
-                            }
+                            Text(t(R.string.dot_compat_hint), style = MaterialTheme.typography.bodySmall)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
@@ -493,7 +502,7 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                                 row.forEach { option ->
                                     FilterChip(
                                         selected = livePreset == option,
-                                        enabled = !busy && option.pixels(context) != null,
+                                        enabled = !busy && turn?.paused != true && option.pixels(context) != null,
                                         label = { Text(t(option.labelRes)) },
                                         onClick = {
                                             if (link == null) {
@@ -501,7 +510,7 @@ fun DotBridgeScreen(onClose: () -> Unit) {
                                             } else scope.launch {
                                                 busy = true
                                                 try {
-                                                    val ok = withContext(Dispatchers.IO) { link.session.changePreset(option) }
+                                                    val ok = link.session.changePreset(option)
                                                     if (ok) defaultPreset = option.name
                                                     else error = t(R.string.dot_bridge_111)
                                                 } finally { busy = false }

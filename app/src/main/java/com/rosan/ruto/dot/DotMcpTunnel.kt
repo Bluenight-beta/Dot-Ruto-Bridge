@@ -12,6 +12,8 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,10 +50,11 @@ internal class DotMcpTunnel(
         launchApp: ((String, () -> Boolean) -> Boolean)?, prepareApp: ((String, () -> Boolean) -> Boolean)?, sendGesture: ((String, String, Int, Int, Int, Int, () -> Boolean) -> Boolean)?,
         sendText: ((String, String, String, () -> Boolean) -> Boolean)?,
         navigate: ((String, String, () -> Boolean) -> Boolean)?,
+        requestHelp: ((DotHelpReason, () -> Boolean) -> DotHelpRequest)? = null,
     ): Boolean {
         if (active != null || !shareActive() || !validCredentials(id, secret)) return false
         val worker = Worker(id, secret, shareActive, captureSecondary, observeSecondary, invalidate, readNodes,
-            selectPreset, createDisplay, releaseDisplay, launchApp, prepareApp, sendGesture, sendText, navigate)
+            selectPreset, createDisplay, releaseDisplay, launchApp, prepareApp, sendGesture, sendText, navigate, requestHelp)
         active = worker
         status.value = Status.CONNECTING
         Thread({ worker.run() }, "DotMcpTunnel").apply { isDaemon = true; start() }
@@ -87,6 +90,7 @@ internal class DotMcpTunnel(
         private val sendGesture: ((String, String, Int, Int, Int, Int, () -> Boolean) -> Boolean)?,
         private val sendText: ((String, String, String, () -> Boolean) -> Boolean)?,
         private val navigate: ((String, String, () -> Boolean) -> Boolean)?,
+        private val requestHelp: ((DotHelpReason, () -> Boolean) -> DotHelpRequest)?,
     ) {
         private val instance = UUID.randomUUID().toString()
         private val attemptedActions = linkedMapOf<String, Long>()
@@ -208,6 +212,10 @@ internal class DotMcpTunnel(
                             .put("kind", JSONObject().put("type", "string").put("enum", JSONArray(listOf("insert", "type", "clear"))))
                             .put("text", JSONObject().put("type", "string").put("minLength", 1).put("maxLength", 2000)),
                         required = listOf("frame_id", "kind")))
+                    .put(tool("request_secondary_handoff", "Pause remote access and ask the phone owner to take over the current shared secondary display. Use once when blocked or personal review is needed. Requires control permission. Stop and wait for explicit handback. Never poll or retry.",
+                        readOnly = false, idempotent = false, properties = JSONObject().put("reason",
+                            JSONObject().put("type", "string").put("enum", JSONArray(DotHelpReason.entries.map { it.key }))),
+                        required = listOf("reason")))
                     .put(tool("wait_secondary_screen", "Wait briefly for the shared screen to settle without sending input. Accepts 1 to 5 seconds.",
                         properties = JSONObject().put("seconds", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 5)),
                         required = listOf("seconds"))))
@@ -229,6 +237,24 @@ internal class DotMcpTunnel(
                         else if ((if (prepare) prepareApp else launchApp)?.invoke(pkg, ::allowed) != true)
                             toolError("Android did not accept preparation or launch on the shared secondary display. No other display was requested.")
                         else toolText("Launch requested on the shared secondary display. Read it to verify.")
+                    } else if (name == "request_secondary_handoff") {
+                        val box = inputs as? JSONObject
+                        val reason = DotHelpReason.entries.firstOrNull { it.key == box?.opt("reason") }
+                        if (requestHelp == null) shareDenied("This share does not allow handoff requests.")
+                        else if (box?.length() != 1 || reason == null) toolError("Specify exactly one supported handoff reason.")
+                        else if (!allowed()) return
+                        else if (!acceptAction(requestId)) toolError("Duplicate or rate-limited handoff. Do not retry.")
+                        else {
+                            val pending = requestHelp.invoke(reason, ::allowed)
+                            // Wait only on the tunnel worker, outside the session queue and the UI.
+                            val submitted = runBlocking { withTimeoutOrNull(3_000) { pending.submitted.await() } }
+                            val detail = when (submitted) {
+                                true -> "Notification submitted to Android. Display and acceptance are unconfirmed."
+                                false -> "Notification unavailable. Direct the owner to the sharing page."
+                                null -> "Notification status unknown. Direct the owner to the sharing page."
+                            }
+                            toolText("HANDOFF_REQUESTED: Remote access paused. $detail Stop and wait for explicit handback. Do not poll or retry.")
+                        }
                     } else if (name == "wait_secondary_screen") {
                         val box = inputs as? JSONObject
                         val seconds = box?.opt("seconds") as? Int

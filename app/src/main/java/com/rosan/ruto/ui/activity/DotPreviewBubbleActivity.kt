@@ -14,7 +14,7 @@ import com.rosan.ruto.ui.compose.MultiTaskPreviewScreen
 import com.rosan.ruto.ui.compose.theme.RutoTheme
 import kotlinx.coroutines.launch
 
-/** System UI can embed the same read-only preview without embedding the launcher. */
+/** System UI can embed the same owner-controlled preview without embedding the launcher. */
 class DotPreviewBubbleActivity : ComponentActivity() {
     companion object {
         private const val SHOW_BUBBLE = "com.rosan.ruto.dotbridge.SHOW_BUBBLE"

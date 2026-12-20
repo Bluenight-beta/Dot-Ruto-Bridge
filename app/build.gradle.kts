@@ -14,8 +14,8 @@ android {
         applicationId = "com.rosan.ruto.dotbridge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 40
-        versionName = "1.9.23-beta.3"
+        versionCode = 41
+        versionName = "1.9.23-beta.4"
 
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")

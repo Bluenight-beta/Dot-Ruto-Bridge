@@ -12,6 +12,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 internal data class DotScreen(val id: Int, val uniqueId: String, val name: String)
+// Only these reasons cross the tunnel. No screen text or agent-supplied notification content.
+internal enum class DotHelpReason(val key: String) {
+    DECISION("decision"), VERIFICATION("verification"), BLOCKED("blocked"), UNCERTAIN_RESULT("uncertain_result")
+}
+
+internal class DotHelpRequest(val reason: DotHelpReason) {
+    // Acknowledges submitting the notification to Android, never display or human acceptance.
+    val submitted = CompletableDeferred<Boolean>()
+}
+
+// Identity changes on every transfer. A callback from an older turn cannot act on a later one.
+internal class DotControl(val owner: Boolean, val request: DotHelpRequest? = null) {
+    val paused get() = owner || request != null
+}
 internal data class DotWindow(val id: Int, val packageName: String?)
 internal data class DotObservation(
     val screen: DotScreen, val width: Int, val height: Int, val sourceWidth: Int, val sourceHeight: Int,
@@ -42,6 +56,9 @@ internal class DotForeground {
 }
 
 internal enum class DotReason(val description: String) {
+    HANDOFF_PENDING("Remote access is paused while awaiting the phone owner. Do not retry or poll."),
+    OWNER_CONTROL("The phone owner has taken over. Wait for an explicit handback, then observe again."),
+    OBSERVE_REQUIRED("Read a fresh image of the same secondary display before changing it."),
     SESSION_CHANGED("Sharing ended or the connection changed."),
     DISPLAY_CHANGED("The shared secondary display or its dimensions changed."),
     NOT_READY("No readable frame from the shared secondary display yet."),
@@ -76,6 +93,10 @@ internal class DotShareState(
     private val now: () -> Long,
     private val pause: suspend (Long) -> Unit = { delay(it) }
 ) {
+    private val mutableControl = MutableStateFlow(DotControl(owner = false))
+    val control = mutableControl.asStateFlow()
+    private var needsMcpImage = false
+    private var needsDebugImage = false
     private val mutableScreen = MutableStateFlow(selected)
     val screen = mutableScreen.asStateFlow()
     val target get() = screen.value
@@ -86,6 +107,8 @@ internal class DotShareState(
         private set
     private var releasing: DotScreen? = null
     private var local: DotObservation? = null
+    private var ownerFrame: DotObservation? = null
+    private var ownerDeadline = 0L
     private data class Frame(val token: String, val expires: Long, val seen: DotObservation)
     private val remote = AtomicReference<Frame?>(null)
     @Volatile private var disconnectedToken: String? = null
@@ -114,6 +137,64 @@ internal class DotShareState(
     fun checkActive() { if (!active()) fail(DotReason.SESSION_CHANGED) }
 
     suspend fun <T> submit(allowed: () -> Boolean = { true }, task: suspend () -> T): T {
+        val turn = control.value
+        checkClient(turn)
+        return submitLocal(allowed) {
+            checkClient(turn)
+            task()
+        }
+    }
+
+    fun checkClient(turn: DotControl) {
+        if (!open()) fail(DotReason.SESSION_CHANGED)
+        if (control.value.request != null) fail(DotReason.HANDOFF_PENDING)
+        if (control.value.owner) fail(DotReason.OWNER_CONTROL)
+        if (control.value !== turn) fail(DotReason.SESSION_CHANGED)
+    }
+
+    // Called on the same queue as inputs. A request suspends both clients but grants no touch.
+    fun requestHelp(expected: DotScreen, reason: DotHelpReason): DotHelpRequest {
+        checkActive()
+        checkClient(control.value)
+        if (target !== expected) fail(DotReason.DISPLAY_CHANGED)
+        requireImage()
+        val request = DotHelpRequest(reason)
+        changeControl(DotControl(owner = false, request = request))
+        return request
+    }
+
+    private fun changeControl(next: DotControl) {
+        invalidate()
+        needsMcpImage = true
+        needsDebugImage = true
+        mutableControl.value = next
+    }
+
+    // Serialize with IPC already in progress. Never show "you control" before it has drained.
+    suspend fun transfer(expected: DotScreen, from: DotControl, allowed: () -> Boolean = { true }) =
+        submitLocal(allowed) {
+            if (target !== expected || control.value !== from) fail(DotReason.SESSION_CHANGED)
+            changeControl(DotControl(!from.owner))
+        }
+
+    fun recordPreview(seen: DotObservation?, started: Long) {
+        ownerFrame = seen?.takeIf { control.value.owner && it.screen === target }
+        ownerDeadline = started + 3_000
+    }
+
+    fun consumePreview(turn: DotControl, seen: DotObservation) {
+        checkActive()
+        if (!turn.owner || control.value !== turn || seen.screen !== target || ownerFrame !== seen)
+            fail(DotReason.FRAME_INVALID)
+        ownerFrame = null
+        if (now() >= ownerDeadline) fail(DotReason.FRAME_EXPIRED)
+    }
+
+    fun requireImage(mcp: Boolean = true) {
+        if (if (mcp) needsMcpImage else needsDebugImage) fail(DotReason.OBSERVE_REQUIRED)
+    }
+
+    suspend fun <T> submitLocal(allowed: () -> Boolean = { true }, task: suspend () -> T): T {
         val result = CompletableDeferred<T>()
         if (ended) fail(DotReason.SESSION_CHANGED)
         val queued = commands.trySend {
@@ -153,18 +234,21 @@ internal class DotShareState(
     // release or stop can have overtaken network encoding or an open connection.
     fun deliveryCheck(): () -> Boolean {
         val captured = revision
-        return { open() && revision === captured }
+        return { open() && !control.value.paused && revision === captured }
     }
 
     fun invalidate() {
         revision = Any()
         local = null
+        ownerFrame = null
         clearRemote()
         lastRead.value = null
     }
 
     @Synchronized fun forget() {
         invalidate()
+        needsMcpImage = false
+        needsDebugImage = false
         mutableScreen.value = null
     }
 
@@ -261,6 +345,9 @@ internal class DotShareState(
         // after a new capture has rechecked the exact lease, dimensions and foreground.
         if (target == null && captured && owned != null && allocated === seen.screen) publish(seen.screen)
         if (target != seen.screen) fail(DotReason.SESSION_CHANGED)
+        if (captured) {
+            if (remoteRead) needsMcpImage = false else needsDebugImage = false
+        }
         lastRead.value = seen.screen
         if (!remoteRead) local = seen
         if (!remoteRead || !control) return null
@@ -271,6 +358,7 @@ internal class DotShareState(
 
     fun consume(token: String?): DotObservation {
         checkActive()
+        requireImage(mcp = token != null)
         val seen = if (token == null) local ?: fail(DotReason.FRAME_INVALID) else {
             if (token == disconnectedToken) fail(DotReason.SESSION_CHANGED)
             val frame = remote.get() ?: fail(DotReason.FRAME_INVALID)

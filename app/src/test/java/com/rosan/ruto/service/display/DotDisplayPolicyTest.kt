@@ -6,6 +6,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DotDisplayPolicyTest {
+    @Test fun onlyNewTemporaryDisplaysUseCompatibilityFromAndroid12() {
+        assertFalse(DotDisplayPolicy.useCompatibility(true, 30))
+        assertTrue(DotDisplayPolicy.useCompatibility(true, 31))
+        assertTrue(DotDisplayPolicy.useCompatibility(true, 35))
+        assertFalse(DotDisplayPolicy.useCompatibility(false, 35))
+    }
+
     @Test fun defaultsStayPrivateAndCompatibilityNeverEnablesMirroring() {
         assertEquals(0, DotDisplayPolicy.flags(false, 26))
         assertEquals(0, DotDisplayPolicy.flags(false, 34))

@@ -14,7 +14,6 @@ import com.rosan.ruto.device.DeviceManager
 import com.rosan.ruto.service.IDisplayManager
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +40,7 @@ internal class DotShareSession(
     private val mutableAction = MutableStateFlow<String?>(null)
     val preset = mutablePreset.asStateFlow()
     val lastAction = mutableAction.asStateFlow()
+    val control = state.control
     val screen = state.screen
     val lastRead = state.lastRead.asStateFlow()
     val target get() = state.target
@@ -53,6 +53,11 @@ internal class DotShareSession(
         } catch (_: SecurityException) {
             fail(DotReason.ANDROID_REJECTED)
         }
+
+    fun socketGuard(): Runnable {
+        val turn = control.value
+        return Runnable { state.checkClient(turn) }
+    }
 
     private fun current() = target ?: fail(DotReason.NOT_READY)
 
@@ -71,9 +76,21 @@ internal class DotShareSession(
         return info
     }
 
-    fun changePreset(next: DotDisplayPreset): Boolean = runCatching {
-        command { applyPreset(next) }
-    }.getOrDefault(false)
+    fun debugPreset(next: DotDisplayPreset): Boolean = command {
+        state.requireImage(mcp = false)
+        applyPreset(next)
+    }
+
+    suspend fun changePreset(next: DotDisplayPreset): Boolean {
+        val caller = currentCoroutineContext()
+        return try {
+            state.submit({ caller.isActive }) { applyPreset(next) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     fun presetForMcp(token: String, next: DotDisplayPreset, allowed: () -> Boolean) = command(allowed) {
         if (!canCreate || state.allocated !== current()) fail(DotReason.NOT_READY)
@@ -100,7 +117,8 @@ internal class DotShareSession(
         return true
     }
 
-    private suspend fun prepare(packageName: String?) {
+    private suspend fun prepare(packageName: String?, mcp: Boolean) {
+        state.requireImage(mcp)
         val dm = device.getDisplayManager()
         state.prepare(lease = {
             appWindow.expect(null)
@@ -134,9 +152,13 @@ internal class DotShareSession(
         }, launch = packageName?.let { pkg -> { display -> launch(display, pkg) } })
     }
 
-    fun create(allowed: () -> Boolean = { true }) = command(allowed) { prepare(null); true }
+    fun create(allowed: (() -> Boolean)? = null) = command(allowed ?: { true }) {
+        prepare(null, mcp = allowed != null)
+        true
+    }
 
-    fun release(allowed: () -> Boolean = { true }) = command(allowed) {
+    fun release(allowed: (() -> Boolean)? = null) = command(allowed ?: { true }) {
+        state.requireImage(mcp = allowed != null)
         state.release()
         appWindow.expect(null)
         true
@@ -145,10 +167,12 @@ internal class DotShareSession(
     fun releaseFromScreenManager(id: Int, uniqueId: String?): Boolean? {
         if (!canCreate) return null
         return runCatching {
-            command {
-                if (!state.releaseIfOwned(id, uniqueId)) return@command null
-                appWindow.expect(null)
-                true
+            runBlocking {
+                state.submitLocal {
+                    if (!state.releaseIfOwned(id, uniqueId)) return@submitLocal null
+                    appWindow.expect(null)
+                    true
+                }
             }
         }.getOrDefault(false)
     }
@@ -166,12 +190,13 @@ internal class DotShareSession(
     }
 
     fun launchForMcp(packageName: String, allowed: () -> Boolean) = command(allowed) {
+        state.requireImage()
         launch(current(), packageName)
         true
     }
 
     fun prepareAppForMcp(packageName: String, allowed: () -> Boolean) = command(allowed) {
-        prepare(packageName)
+        prepare(packageName, mcp = true)
         true
     }
 
@@ -187,16 +212,16 @@ internal class DotShareSession(
         }
     }
 
-    private fun canInput(display: DotScreen) = state.active() && target == display &&
-        app.getSystemService(PowerManager::class.java)?.isInteractive == true &&
-        app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
+    private fun canInput(display: DotScreen) = state.active() && target == display && canView()
 
     private suspend fun input(seen: DotObservation, action: suspend (() -> Boolean) -> Boolean) {
         val display = seen.screen
         val dm = device.getDisplayManager()
         fun valid(): Boolean {
             output(dm, display, seen)
-            verifyForeground(display, seen.window)
+            if (control.value.owner) {
+                if (foreground(display) != seen.window) fail(DotReason.FOREGROUND_CHANGED)
+            } else verifyForeground(display, seen.window)
             state.checkActive()
             if (!canInput(display)) fail(DotReason.LOCKED)
             return true
@@ -242,10 +267,12 @@ internal class DotShareSession(
             ok = true
             return true
         } finally {
-            val label = if (verb == "swipe") app.getString(R.string.ruto_swipe_coords, x, y, endX, endY)
-                else app.getString(R.string.ruto_tap_coords, x, y)
-            mutableAction.value = app.getString(R.string.ruto_input_result, seen.screen.name, label,
-                app.getString(if (ok) R.string.ruto_input_accepted else R.string.ruto_input_failed))
+            if (!control.value.owner) {
+                val label = if (verb == "swipe") app.getString(R.string.ruto_swipe_coords, x, y, endX, endY)
+                    else app.getString(R.string.ruto_tap_coords, x, y)
+                mutableAction.value = app.getString(R.string.ruto_input_result, seen.screen.name, label,
+                    app.getString(if (ok) R.string.ruto_input_accepted else R.string.ruto_input_failed))
+            }
         }
     }
 
@@ -344,14 +371,54 @@ internal class DotShareSession(
         capture(full, combined = false, remote = false, control = false).jpeg
     }
 
-    // Only while the owner is viewing the foreground preview. No JPEG or input authorization.
-    suspend fun preview(expected: DotScreen): Bitmap? = try {
+    fun requestHelpForMcp(reason: DotHelpReason, allowed: () -> Boolean): DotHelpRequest {
+        val expected = current()
+        return command(allowed) {
+            if (target !== expected) fail(DotReason.DISPLAY_CHANGED)
+            output(device.getDisplayManager(), expected)
+            state.requestHelp(expected, reason).also { mutableAction.value = null }
+        }
+    }
+
+    suspend fun transfer(expected: DotScreen, from: DotControl, visible: () -> Boolean) {
         val viewer = currentCoroutineContext()
-        state.submit({ viewer.isActive }) {
-            if (target !== expected) return@submit null
+        state.transfer(expected, from) { viewer.isActive && visible() && canView() }
+        mutableAction.value = null
+    }
+
+    private fun canView() =
+        app.getSystemService(PowerManager::class.java)?.isInteractive == true &&
+            app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
+
+    // A local frame never becomes a tool credential or overwrites a remote observation.
+    class PreviewFrame(val bitmap: Bitmap, val seen: DotObservation, val turn: DotControl,
+                       val usable: Boolean)
+
+    suspend fun preview(expected: DotScreen, turn: DotControl): PreviewFrame? = try {
+        val viewer = currentCoroutineContext()
+        state.submitLocal({ viewer.isActive && control.value === turn }) {
+            state.recordPreview(null, 0)
+            if (target !== expected || !canView()) return@submitLocal null
             val dm = device.getDisplayManager()
             val info = output(dm, expected)
-            dm.captureDotFrame(expected.id, expected.uniqueId, info.logicalWidth, info.logicalHeight, 640)?.bitmap
+            val window = if (turn.owner) foreground(expected) else null
+            val started = SystemClock.elapsedRealtime()
+            val bitmap = dm.captureDotFrame(expected.id, expected.uniqueId, info.logicalWidth,
+                info.logicalHeight, if (turn.owner) 1280 else 640)?.bitmap ?: return@submitLocal null
+            val seen = DotObservation(expected, bitmap.width, bitmap.height, info.logicalWidth,
+                info.logicalHeight, window)
+            if (!canView() || (turn.owner && foreground(expected) != window)) {
+                bitmap.recycle()
+                return@submitLocal null
+            }
+            // A blank preview offers no safe touch target. Never try a different capture path.
+            val usable = turn.owner && (0 until 16).any { y ->
+                (0 until 16).any { x ->
+                    bitmap.getPixel(x * bitmap.width / 16, y * bitmap.height / 16) and 0xffffff != 0
+                }
+            }
+            if (usable) state.recordPreview(seen, started)
+            PreviewFrame(bitmap, seen, turn, usable)
         }
     } catch (e: CancellationException) {
         throw e
@@ -359,15 +426,22 @@ internal class DotShareSession(
         null
     }
 
-    fun snapshotMain(): ByteArray? = runBlocking(Dispatchers.IO) {
-        val power = app.getSystemService(PowerManager::class.java) ?: return@runBlocking null
-        val keyguard = app.getSystemService(KeyguardManager::class.java) ?: return@runBlocking null
-        fun canRead() = state.open() && power.isInteractive && !keyguard.isKeyguardLocked
-        if (!canRead()) return@runBlocking null
+    suspend fun ownerGesture(frame: PreviewFrame, kind: String, x: Int, y: Int, ex: Int, ey: Int,
+                             visible: () -> Boolean) {
+        val viewer = currentCoroutineContext()
+        state.submitLocal({ viewer.isActive && visible() }) {
+            state.consumePreview(frame.turn, frame.seen)
+            gesture(frame.seen, kind, x, y, ex, ey)
+        }
+    }
+
+    fun snapshotMain(): ByteArray? = command {
+        fun canRead() = state.active() && canView()
+        if (!canRead()) return@command null
         val dm = device.getDisplayManager()
         val mainId = Display.DEFAULT_DISPLAY
-        if (dm.getDisplayInfo(mainId).displayId != mainId || dm.isMyDisplay(mainId)) return@runBlocking null
-        val bitmap = dm.capture(mainId)?.bitmap ?: return@runBlocking null
+        if (dm.getDisplayInfo(mainId).displayId != mainId || dm.isMyDisplay(mainId)) return@command null
+        val bitmap = dm.capture(mainId)?.bitmap ?: return@command null
         try {
             ByteArrayOutputStream().use { buffer ->
                 if (canRead() && bitmap.compress(Bitmap.CompressFormat.JPEG, 78, buffer) && canRead())

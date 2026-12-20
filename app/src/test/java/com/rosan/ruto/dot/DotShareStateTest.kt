@@ -1,5 +1,6 @@
 package com.rosan.ruto.dot
 
+import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -334,5 +335,224 @@ class DotShareStateTest {
         rejects(DotReason.OUT_OF_BOUNDS) { seen.checkBounds(-1, 0, 0, 0) }
         rejects(DotReason.OUT_OF_BOUNDS) { seen.checkBounds(0, 0, 576, 1) }
         rejects(DotReason.OUT_OF_BOUNDS) { seen.checkBounds(1, 1280, 1, 0) }
+    }
+
+    @Test fun handoffPausesClientsWithoutGivingTouchOrClosingTheShare() = runBlocking {
+        val state = state(display)
+        val before = state.control.value
+        val token = state.submit {
+            state.record(seen, false, false, captured = true)
+            state.record(seen, true, true, captured = true)!!
+        }
+        val pendingImage = state.deliveryCheck()
+        val request = state.submit { state.requestHelp(display, DotHelpReason.BLOCKED) }
+        val waiting = state.control.value
+        assertSame(request, waiting.request)
+        assertTrue(waiting.paused)
+        assertFalse(waiting.owner)
+        assertTrue(state.open())
+        assertFalse(pendingImage())
+        assertNull(state.lastRead.value)
+        rejects(DotReason.HANDOFF_PENDING) { state.checkClient(before) }
+        rejects(DotReason.HANDOFF_PENDING) { state.submit { state.consume(token) } }
+        rejects(DotReason.HANDOFF_PENDING) { state.submit { state.consume(null) } }
+        rejects(DotReason.HANDOFF_PENDING) { state.submit { state.requestHelp(display, DotHelpReason.DECISION) } }
+        state.submitLocal {
+            state.recordPreview(seen, now)
+            rejects(DotReason.FRAME_INVALID) { state.consumePreview(waiting, seen) }
+        }
+        request.submitted.complete(false)
+        state.disconnected()
+        assertSame(waiting, state.control.value)
+        rejects(DotReason.SESSION_CHANGED) { state.transfer(display, before) }
+        state.transfer(display, waiting)
+        assertTrue(state.control.value.owner)
+        assertNull(state.control.value.request)
+        rejects(DotReason.OWNER_CONTROL) { state.submit { state.release() } }
+        state.transfer(display, state.control.value)
+        assertFalse(state.control.value.paused)
+        assertTrue(state.open())
+        state.submit {
+            rejects(DotReason.OBSERVE_REQUIRED) { state.consume(token) }
+            rejects(DotReason.OBSERVE_REQUIRED) { state.requestHelp(display, DotHelpReason.BLOCKED) }
+            val fresh = state.record(seen, true, true, captured = true)!!
+            rejects(DotReason.FRAME_INVALID) { state.consume(token) }
+            assertSame(seen, state.consume(fresh))
+        }
+        state.close()
+        assertEquals(0, released)
+    }
+
+    @Test fun handoffDoesNotSurviveAStoppedShareOrTargetAnotherDisplay() = runBlocking {
+        val state = state()
+        state.create()
+        rejects(DotReason.DISPLAY_CHANGED) { state.submit { state.requestHelp(display.copy(), DotHelpReason.BLOCKED) } }
+        rejects(DotReason.SESSION_CHANGED) {
+            state.submit({ false }) { state.requestHelp(display, DotHelpReason.DECISION) }
+        }
+        assertFalse(state.control.value.paused)
+        state.submit { state.requestHelp(display, DotHelpReason.UNCERTAIN_RESULT) }
+        val pending = state.control.value
+        state.close()
+        rejects(DotReason.SESSION_CHANGED) { state.transfer(display, pending) }
+        withTimeout(2000) { closed.await() }
+        assertNull(state.target)
+        assertEquals(1, allocated)
+        assertEquals(1, released)
+    }
+
+    @Test fun ownerPausesBothClientsAndRequiresFreshPixelsOnHandback() = runBlocking {
+        val state = state()
+        state.create()
+        val original = state.control.value
+        val token = state.submit {
+            state.record(seen, false, false, captured = true)
+            state.record(seen, true, true, captured = true)!!
+        }
+        val inFlight = state.deliveryCheck()
+        state.transfer(display, original)
+        assertFalse(inFlight())
+        assertNull(state.lastRead.value)
+        val owner = state.control.value
+        assertTrue(owner.owner)
+        state.disconnected()
+        assertSame(owner, state.control.value)
+        assertSame(display, state.target)
+        rejects(DotReason.OWNER_CONTROL) { state.submit { error("must not read nodes or pixels") } }
+        rejects(DotReason.OWNER_CONTROL) { state.submit { state.release() } }
+        rejects(DotReason.OWNER_CONTROL) { state.create() }
+        rejects(DotReason.OWNER_CONTROL) { state.submit { state.consume(null) } }
+        assertFalse(state.deliveryCheck()())
+        rejects(DotReason.SESSION_CHANGED) { state.transfer(display, original) }
+        rejects(DotReason.SESSION_CHANGED) { state.transfer(display.copy(), owner) }
+        rejects(DotReason.SESSION_CHANGED) { state.transfer(display, owner) { false } }
+        assertSame(owner, state.control.value)
+        state.transfer(display, owner)
+        assertFalse(state.control.value.owner)
+        rejects(DotReason.SESSION_CHANGED) { state.checkClient(original) }
+        assertFalse(inFlight())
+        state.submit {
+            state.record(seen, true, false)
+            rejects(DotReason.OBSERVE_REQUIRED) { state.requireImage() }
+            rejects(DotReason.OBSERVE_REQUIRED) { state.consume(token) }
+            val fresh = state.record(seen, true, true, captured = true)!!
+            state.requireImage()
+            rejects(DotReason.OBSERVE_REQUIRED) { state.consume(null) }
+            rejects(DotReason.FRAME_INVALID) { state.consume(token) }
+            assertSame(seen, state.consume(fresh))
+            state.record(seen, false, false, captured = true)
+            assertSame(seen, state.consume(null))
+        }
+        assertEquals(1, allocated)
+        assertEquals(0, released)
+        state.close()
+        withTimeout(2000) { closed.await() }
+        assertEquals(1, released)
+    }
+
+    @Test fun localTouchRequiresLatestVisibleFrameInThisTurn() = runBlocking {
+        val state = state(display)
+        val readOnly = state.control.value
+        state.transfer(display, readOnly)
+        val owner = state.control.value
+        state.submitLocal {
+            state.recordPreview(seen, now)
+            rejects(DotReason.FRAME_INVALID) { state.consumePreview(readOnly, seen) }
+            rejects(DotReason.FRAME_INVALID) { state.consumePreview(owner, seen.copy()) }
+            state.consumePreview(owner, seen)
+            rejects(DotReason.FRAME_INVALID) { state.consumePreview(owner, seen) }
+            state.recordPreview(seen, now)
+            now += 3000
+            rejects(DotReason.FRAME_EXPIRED) { state.consumePreview(owner, seen) }
+            state.recordPreview(seen, now)
+            state.recordPreview(null, now)
+            rejects(DotReason.FRAME_INVALID) { state.consumePreview(owner, seen) }
+            state.recordPreview(seen, now)
+        }
+        state.transfer(display, owner)
+        state.transfer(display, state.control.value)
+        rejects(DotReason.FRAME_INVALID) { state.submitLocal { state.consumePreview(owner, seen) } }
+        alive = false
+        rejects(DotReason.SESSION_CHANGED) { state.transfer(display, state.control.value) }
+        rejects(DotReason.SESSION_CHANGED) { state.submitLocal { error("expired") } }
+        state.close()
+        assertEquals(0, released)
+    }
+
+    @Test fun transferDrainsIpcAndRejectsQueuedWorkFromAnotherTurn() = runBlocking {
+        val state = state(display)
+        val original = state.control.value
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        withTimeout(3000) {
+            val capture = async {
+                state.submit {
+                    entered.complete(Unit)
+                    resume.await()
+                    state.deliveryCheck()
+                }
+            }
+            entered.await()
+            val change = async(start = CoroutineStart.UNDISPATCHED) { state.transfer(display, original) }
+            val queued = async(start = CoroutineStart.UNDISPATCHED) {
+                rejects(DotReason.OWNER_CONTROL) { state.submit { error("late client action") } }
+            }
+            assertFalse(change.isCompleted)
+            resume.complete(Unit)
+            change.await()
+            queued.await()
+            assertFalse(capture.await()())
+        }
+        state.close()
+    }
+
+    @Test fun stopDuringTakeoverReleasesOnlyTheTemporaryDisplay() = runBlocking {
+        val state = state()
+        state.create()
+        state.transfer(display, state.control.value)
+        state.close()
+        withTimeout(2000) { closed.await() }
+        assertEquals(1, released)
+        assertNull(state.target)
+        rejects(DotReason.SESSION_CHANGED) { state.submitLocal { error("late touch") } }
+    }
+
+    @Test fun ownerBlocksDebugRequestsAndWithholdsPendingResponses() = runBlocking {
+        val state = state(display)
+        var captures = 0
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val snapshot = DotSnapshotServer.Snapshot {
+            captures++
+            started.countDown()
+            check(finish.await(3, TimeUnit.SECONDS))
+            "test image".toByteArray()
+        }
+        DotSnapshotServer(snapshot, null, null, null, 10, snapshot, null, null, null, snapshot,
+            null, null, null, System::nanoTime) {
+            val turn = state.control.value
+            Runnable { state.checkClient(turn) }
+        }.use { server ->
+            fun read(path: String) = Socket("127.0.0.1", server.port()).use { socket ->
+                socket.soTimeout = 4000
+                socket.getOutputStream().write(("GET /$path HTTP/1.1\r\n" +
+                    "Authorization: Bearer ${server.token()}\r\n\r\n").toByteArray())
+                socket.getInputStream().bufferedReader().readText()
+            }
+            val pending = async(kotlinx.coroutines.Dispatchers.IO) { read("snapshot.jpg") }
+            assertTrue(started.await(3, TimeUnit.SECONDS))
+            state.transfer(display, state.control.value)
+            finish.countDown()
+            val response = pending.await()
+            assertTrue(response.contains("OWNER_CONTROL"))
+            assertFalse(response.contains("test image"))
+            for (path in listOf("nodes.json", "snapshot.jpg", "main/snapshot.jpg")) {
+                assertTrue(read(path).contains("OWNER_CONTROL"))
+            }
+            assertEquals(1, captures)
+            state.transfer(display, state.control.value)
+            assertTrue(read("snapshot.jpg").endsWith("test image"))
+        }
+        state.close()
     }
 }

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,7 +36,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -45,7 +43,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -58,11 +55,7 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import com.rosan.ruto.dot.DotShareController
-import kotlinx.coroutines.delay
 import com.rosan.ruto.ui.compose.screen_preview.AppPickerDialog
 import com.rosan.ruto.ui.compose.screen_preview.FloatingActionMenu
 import com.rosan.ruto.ui.viewmodel.MultiTaskPreviewViewModel
@@ -86,43 +79,6 @@ fun MultiTaskPreviewScreen(
         LaunchedEffect(previewId) { onExit() }
         return
     }
-    // Notification previews share the task window, never the interactive Surface or input path.
-    val ids = link?.let { listOf(it.target.id) } ?: displayIds
-    val viewModel: MultiTaskPreviewViewModel? = if (link == null) koinViewModel { parametersOf(ids) } else null
-    val displaySizes = viewModel?.displaySizes?.collectAsState()?.value.orEmpty()
-    var frame by remember(link) { mutableStateOf<ImageBitmap?>(null) }
-    var unavailable by remember(link) { mutableStateOf(false) }
-    if (link != null) {
-        val lifecycle = LocalLifecycleOwner.current.lifecycle
-        LaunchedEffect(link, lifecycle) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                try {
-                    while (link.current()) {
-                        val image = link.session.preview(link.target)
-                        if (!link.current()) break
-                        unavailable = image == null
-                        frame = image?.asImageBitmap()
-                        delay(650)
-                    }
-                } finally {
-                    frame = null
-                    unavailable = false
-                }
-            }
-        }
-    }
-    val density = LocalDensity.current
-
-    val zIndexMap = remember {
-        mutableStateMapOf<Int, Float>().apply {
-            ids.forEachIndexed { index, id -> put(id, index.toFloat()) }
-        }
-    }
-    var topZIndex by remember { mutableFloatStateOf(ids.size.toFloat()) }
-    var activeDisplayId by remember { mutableStateOf<Int?>(ids.firstOrNull()) }
-    var isDragMode by remember(link) { mutableStateOf(link != null) }
-    var showAppPickerDialog by remember { mutableStateOf(false) }
-
     DisposableEffect(window, link) {
         val secure = WindowManager.LayoutParams.FLAG_SECURE
         val protect = link != null && window != null && (window.attributes.flags and secure) == 0
@@ -137,6 +93,26 @@ fun MultiTaskPreviewScreen(
             if (protect) window.clearFlags(secure)
         }
     }
+
+    if (link != null) {
+        DotSharedPreview(link, onExit)
+        return
+    }
+
+    val ids = displayIds
+    val viewModel: MultiTaskPreviewViewModel = koinViewModel { parametersOf(ids) }
+    val displaySizes by viewModel.displaySizes.collectAsState()
+    val density = LocalDensity.current
+
+    val zIndexMap = remember {
+        mutableStateMapOf<Int, Float>().apply {
+            ids.forEachIndexed { index, id -> put(id, index.toFloat()) }
+        }
+    }
+    var topZIndex by remember { mutableFloatStateOf(ids.size.toFloat()) }
+    var activeDisplayId by remember { mutableStateOf<Int?>(ids.firstOrNull()) }
+    var isDragMode by remember { mutableStateOf(false) }
+    var showAppPickerDialog by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -161,12 +137,8 @@ fun MultiTaskPreviewScreen(
         val screenWidthPx = constraints.maxWidth.toFloat()
         val screenHeightPx = constraints.maxHeight.toFloat()
 
-        if (link != null && frame == null) {
-            val label = if (unavailable) R.string.dot_preview_not_available else R.string.ruto_dot_wait_frame
-            Text(stringResource(label), Modifier.align(Alignment.Center), color = Color.White)
-        }
         ids.forEachIndexed { index, displayId ->
-            val remoteSize = frame?.let { Size(it.width.toFloat(), it.height.toFloat()) } ?: displaySizes[displayId]
+            val remoteSize = displaySizes[displayId]
             if (remoteSize != null && remoteSize.width > 0) {
                 val (winWidthDp, winHeightDp) = remember(remoteSize, maxWidth, maxHeight) {
                     val remoteAspect = remoteSize.width / remoteSize.height
@@ -194,7 +166,6 @@ fun MultiTaskPreviewScreen(
                     height = winHeightDp,
                     remoteSize = remoteSize,
                     viewModel = viewModel,
-                    preview = frame,
                     onInteract = {
                         activeDisplayId = displayId
                         if (zIndexMap[displayId] != topZIndex) {
@@ -205,7 +176,7 @@ fun MultiTaskPreviewScreen(
             }
         }
 
-        if (viewModel != null && showAppPickerDialog && activeDisplayId != null) {
+        if (showAppPickerDialog && activeDisplayId != null) {
             AppPickerDialog(onDismiss = { showAppPickerDialog = false }, onAppSelected = { pkg ->
                 showAppPickerDialog = false
                 activeDisplayId?.let { viewModel.launch(it, pkg) }
@@ -213,7 +184,7 @@ fun MultiTaskPreviewScreen(
         }
 
         FloatingActionMenu(
-            subButtons = if (link != null) listOf(Icons.Filled.Close to R.string.ruto_close) else listOf(
+            subButtons = listOf(
                 Icons.AutoMirrored.Filled.ArrowBack to R.string.ruto_back,
                 Icons.Filled.Apps to R.string.ruto_select_app,
                 (if (isDragMode) Icons.Filled.TouchApp else Icons.Filled.PanTool) to R.string.ruto_toggle_mode,
@@ -221,7 +192,7 @@ fun MultiTaskPreviewScreen(
             ),
             onButtonClick = { action ->
                 when (action) {
-                    R.string.ruto_back -> activeDisplayId?.let { viewModel?.clickBack(it) }
+                    R.string.ruto_back -> activeDisplayId?.let { viewModel.clickBack(it) }
                     R.string.ruto_select_app -> if (activeDisplayId != null) showAppPickerDialog = true
                     R.string.ruto_toggle_mode -> isDragMode = !isDragMode
                     R.string.ruto_close -> onExit()
@@ -247,6 +218,7 @@ fun TaskWindow(
     remoteSize: Size,
     viewModel: MultiTaskPreviewViewModel?,
     preview: ImageBitmap? = null,
+    previewModifier: Modifier = Modifier,
     onInteract: () -> Unit
 ) {
     // 状态管理
@@ -307,7 +279,7 @@ fun TaskWindow(
             }) {
         if (viewModel == null) {
             preview?.let {
-                Image(it, stringResource(R.string.ruto_dot_live_preview), modifier = Modifier.fillMaxSize())
+                Image(it, stringResource(R.string.ruto_dot_live_preview), modifier = previewModifier.fillMaxSize())
             }
             return@Box
         }

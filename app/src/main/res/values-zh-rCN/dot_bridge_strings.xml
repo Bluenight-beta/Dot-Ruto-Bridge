@@ -96,9 +96,8 @@
   <string name="dot_bridge_101">"没有副屏时保持待命，不会自动切到主屏。"</string>
   <string name="dot_bridge_102">"仅分享我选择的副屏"</string>
   <string name="dot_bridge_103">"Dot 不能创建或释放副屏。能否操作由下方开关决定。"</string>
-  <string name="dot_compat_title">"应用兼容模式（实验）"</string>
-  <string name="dot_compat_hint">"仅本次分享，请求 Android 将临时副屏设为受信任的私有显示器，尝试让新页面留在副屏。不会镜像主屏，部分设备可能拒绝创建。"</string>
-  <string name="dot_compat_active">"本次分享已选择实验性应用兼容模式"</string>
+  <string name="dot_compat_hint">"临时副屏默认请求 Android 信任，帮助新页面留在副屏。副屏保持私有，禁止自动镜像。部分设备可能拒绝创建。"</string>
+  <string name="dot_compat_active">"私有临时副屏 · 已请求应用兼容模式"</string>
   <string name="dot_bridge_104">"允许副屏操作"</string>
   <string name="dot_bridge_105">"分享期间，Dot 可在副屏打开已安装的应用、点按、滑动、导航或在聚焦的输入框中输入文字。MCP 隧道使用相同权限。"</string>
   <string name="dot_bridge_106">"先在 Ruto 建一块副屏，再回来选。"</string>

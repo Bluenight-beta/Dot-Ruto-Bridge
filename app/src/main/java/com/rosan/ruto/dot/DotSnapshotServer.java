@@ -7,6 +7,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
@@ -43,6 +44,7 @@ public final class DotSnapshotServer implements AutoCloseable {
     private final byte[] authorization;
     private final LongSupplier elapsedNanos;
     private final long deadline;
+    private final Supplier<Runnable> access;
     private volatile boolean open = true;
     private Socket client;
     private Runnable onClosed;
@@ -112,6 +114,17 @@ public final class DotSnapshotServer implements AutoCloseable {
                       Snapshot mainSnapshot, Runnable onMainConnected,
                       Snapshot fullSnapshot, Gesture gesture, Snapshot nodes, Preset preset,
                       Snapshot observation, String sessionToken, LongSupplier elapsedNanos) throws IOException {
+        this(snapshot, creator, releaser, onConnected, durationMinutes, mainSnapshot, onMainConnected,
+                fullSnapshot, gesture, nodes, preset, observation, sessionToken, elapsedNanos, () -> () -> {});
+    }
+
+    DotSnapshotServer(Snapshot snapshot, Creator creator, Creator releaser,
+                      Runnable onConnected, int durationMinutes,
+                      Snapshot mainSnapshot, Runnable onMainConnected,
+                      Snapshot fullSnapshot, Gesture gesture, Snapshot nodes, Preset preset,
+                      Snapshot observation, String sessionToken, LongSupplier elapsedNanos,
+                      Supplier<Runnable> access) throws IOException {
+        this.access = access;
         this.elapsedNanos = elapsedNanos;
         this.observation = observation;
         this.preset = preset;
@@ -184,6 +197,7 @@ public final class DotSnapshotServer implements AutoCloseable {
     }
 
     private void handle(Socket socket, Snapshot snapshot) throws IOException {
+        Runnable checkAccess = access.get();
         BufferedInputStream input = new BufferedInputStream(socket.getInputStream());
         long headersDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
         String request = line(input, headersDeadline);
@@ -243,6 +257,7 @@ public final class DotSnapshotServer implements AutoCloseable {
             respond(socket, "400 Bad Request", "text/plain", ascii("Request body not accepted"));
             return;
         }
+        checkAccess.run();
         if (wantsAction) {
             boolean swipe = "swipe".equals(action.group(1));
             if (swipe != (action.group(4) != null)) {
@@ -302,6 +317,7 @@ public final class DotSnapshotServer implements AutoCloseable {
         String type = (wantsNodes || wantsObservation) ? "application/json; charset=utf-8" : "image/jpeg";
         String scope = wantsMain ? "m" : wantsNodes ? "n" : wantsObservation ? "o" : wantsFull ? "f" : "s";
         String tag = responseTag(scope, frame);
+        checkAccess.run();
         boolean unchanged = tag.equals(previousTag);
         String headers = "ETag: " + tag + "\r\n";
         if (!wantsMain && gesture != null) {
