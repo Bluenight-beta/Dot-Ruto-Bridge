@@ -1,26 +1,21 @@
-name: Stage Android beta assets
+name: Publish Dot Ruto Bridge beta.4
 
 on:
-  workflow_dispatch:
-    inputs:
-      release_id:
-        description: Numeric ID of the empty beta.3 prerelease draft
-        type: string
-        required: true
+  push:
+    branches: ['release/v1.9.23-beta.4']
 
-# Only stage the reviewed source in the existing beta draft. Publication is separate.
+# Only this branch's transition from the tested source may publish this prerelease.
 permissions: {}
-concurrency: stage-dot-ruto-1-9-23-beta-3
+concurrency: stage-dot-ruto-1-9-23-beta-4
 env:
-  SOURCE_SHA: 4b1f17681a02956ab13fa06a7ed40b8e892f505d
-  TAG: v1.9.23-beta.3
-  RELEASE_ID: ${{ inputs.release_id }}
-  APK: Dot-Ruto-Bridge-v1.9.23-beta.3-debug.apk
-  TEMPLATE: Dot-Ruto-Bridge-v1.9.23-beta.3-private-plugin-skill-template.zip
+  SOURCE_SHA: eaf96fb057d88d22520f69db5a9088f3695d1748
+  TAG: v1.9.23-beta.4
+  APK: Dot-Ruto-Bridge-v1.9.23-beta.4-debug.apk
+  TEMPLATE: Dot-Ruto-Bridge-v1.9.23-beta.4-private-plugin-skill-template.zip
 
 jobs:
   build:
-    if: github.repository_id == '1494591612' && github.ref == 'refs/heads/fix/dot-preview-conversation'
+    if: github.repository_id == '1494591612' && github.ref == 'refs/heads/release/v1.9.23-beta.4' && github.event.before == 'eaf96fb057d88d22520f69db5a9088f3695d1748'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -33,7 +28,6 @@ jobs:
       - name: Test and build the debug APK
         shell: bash
         run: |
-          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
@@ -48,7 +42,7 @@ jobs:
           "$tools/zipalign" -c 4 "out/$APK"
           "$tools/apksigner" verify --print-certs "out/$APK" | grep -F 'CN=Android Debug'
           "$tools/aapt2" dump badging "out/$APK" > "$RUNNER_TEMP/badging"
-          grep -F "package: name='com.rosan.ruto.dotbridge' versionCode='40' versionName='1.9.23-beta.3'" "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.rosan.ruto.dotbridge' versionCode='41' versionName='1.9.23-beta.4'" "$RUNNER_TEMP/badging"
           grep -Fx "application-label:'Dot Ruto Bridge'" "$RUNNER_TEMP/badging"
           grep -Fx 'application-debuggable' "$RUNNER_TEMP/badging"
       - name: Package only the portable skill and its license
@@ -69,7 +63,9 @@ jobs:
                   archive.writestr(entry, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
           with zipfile.ZipFile(package) as archive:
               assert archive.namelist() == files and archive.testzip() is None
-              assert json.loads(archive.read('plugin.json'))['name'] == 'dot-ruto-bridge'
+              manifest = json.loads(archive.read('plugin.json'))
+              assert manifest['name'] == 'dot-ruto-bridge' and manifest['version'] == '1.0.3'
+              assert 'request_secondary_handoff' in archive.read(files[-1]).decode('utf-8')
           PY
           cd out
           sha256sum "$APK" "$TEMPLATE" > SHA256SUMS.txt
@@ -94,22 +90,45 @@ jobs:
         with:
           name: beta-assets
           path: out
-      - name: Check the empty draft and attach the three files
+      - name: Create a new beta.4 draft, check assets and publish the prerelease
         working-directory: out
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
+          set -euo pipefail
           sha256sum "$APK" "$TEMPLATE" | cmp - SHA256SUMS.txt
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --json apiUrl,tagName,isDraft,isPrerelease,targetCommitish,assets |
-            jq -e '.isDraft and .isPrerelease and .tagName == env.TAG and
-              .apiUrl == (env.GITHUB_API_URL + "/repos/" + env.GITHUB_REPOSITORY + "/releases/" + env.RELEASE_ID) and
-              .targetCommitish == env.SOURCE_SHA and (.assets | length == 0)'
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          - 在分享頁、通知或泡泡按「我來操作」，即可在同一副螢幕接手。遠端讀寫暫停，MCP 保持連線。交還後回聊天說「繼續」。
+          - 助理可透過原通知請你接手。新版連線後，請在原私人插件按 **Refresh**，確認出現 `request_secondary_handoff`。
+
+          **偵錯版，無法直接覆蓋安裝舊版。** 請保留原安裝與資料。接管流程已在 Android 16 模擬器與離線 MCP 測試，真機和線上隧道待驗證。早期 Android 14 模擬器曾在泡泡失焦時無回應，本輪未重現。
+
+          | Android | 私人插件技能範本 1.0.3 | 校驗值 |
+          | --- | --- | --- |
+          | [![下載偵錯 APK](https://img.shields.io/badge/APK-Debug-168039?logo=android)](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases/download/v1.9.23-beta.4/Dot-Ruto-Bridge-v1.9.23-beta.4-debug.apk) | [![下載技能範本 ZIP](https://img.shields.io/badge/ZIP-Skill-3568ac)](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases/download/v1.9.23-beta.4/Dot-Ruto-Bridge-v1.9.23-beta.4-private-plugin-skill-template.zip) | [SHA-256](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/releases/download/v1.9.23-beta.4/SHA256SUMS.txt) |
+
+          [安裝與更新](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.4/docs/README.md#安裝與更新) · [接管與交還](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.4/docs/ANDROID-PRIVATE-PLUGIN.md#從分享通知預覽) · [完整更新日誌](https://github.com/Bluenight-beta/Dot-Ruto-Bridge/blob/v1.9.23-beta.4/docs/RELEASES.md#beta-4)
+          NOTES
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" |
+            jq -e 'all(.[]; .ref != ("refs/tags/" + env.TAG))'
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --slurp |
+            jq -e 'all(.[][]; .tag_name != env.TAG)'
+          gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
+            -f tag_name="$TAG" -f target_commitish="$SOURCE_SHA" \
+            -f name="Dot Ruto Bridge $TAG · 人工接管與助理求助" \
+            -F body=@"$RUNNER_TEMP/release-notes.md" -F draft=true -F prerelease=true \
+            > "$RUNNER_TEMP/draft.json"
+          RELEASE_ID=$(jq -er 'select(.draft and .prerelease and .tag_name == env.TAG and
+            .target_commitish == env.SOURCE_SHA and (.assets | length == 0)) | .id' "$RUNNER_TEMP/draft.json")
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
           gh release upload "$TAG" "$APK" "$TEMPLATE" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
           gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" |
-            jq -er 'select(.draft and .prerelease and .target_commitish == env.SOURCE_SHA and
+            jq -er 'select(.draft and .prerelease and .tag_name == env.TAG and .target_commitish == env.SOURCE_SHA and
               (.assets | length == 3)) | .assets[] | select(.state == "uploaded") |
               (.digest | ltrimstr("sha256:")) + "  " + .name' | sort > "$RUNNER_TEMP/remote"
           sha256sum "$APK" "$TEMPLATE" SHA256SUMS.txt | sort | cmp - "$RUNNER_TEMP/remote"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            -F draft=false -F prerelease=true -f make_latest=false |
+            jq -er 'select(.draft == false and .prerelease and .tag_name == env.TAG and .target_commitish == env.SOURCE_SHA) | .html_url'
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" | jq -e '.object.sha == env.SOURCE_SHA'
