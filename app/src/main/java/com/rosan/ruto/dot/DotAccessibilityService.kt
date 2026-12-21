@@ -30,6 +30,17 @@ class DotAccessibilityService : AccessibilityService() {
         }?.maxWithOrNull(compareBy<AccessibilityWindowInfo> { it.isFocused || it.isActive }.thenBy { it.layer })
     }
 
+    // Called only for an approved main-screen control turn. Check the focused window's
+    // identity locally. Never walk its nodes or return their contents over MCP.
+    internal fun mainForeground(): DotWindow? {
+        val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            windowsOnAllDisplays[android.view.Display.DEFAULT_DISPLAY] else windows
+        val win = list?.singleOrNull { it.isFocused } ?: return null
+        if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) return null
+        val pkg = win.root?.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return null
+        return DotWindow(win.id, pkg)
+    }
+
     internal fun foreground(displayId: Int): DotWindow? {
         val win = window(displayId) ?: return null
         return DotWindow(win.id, win.root?.packageName?.toString())

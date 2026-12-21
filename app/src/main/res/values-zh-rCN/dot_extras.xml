@@ -1,9 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
   <string name="dot_launcher_long">"Dot 连接与授权"</string>
-  <string name="dot_debug_scope">"本地调试有独立权限：已授权的本地客户端可以明确请求主屏，MCP 隧道不可以。"</string>
+  <string name="dot_debug_scope">"本机调试可凭调试凭据明确读取主屏。MCP 需要在手机上另行授权。"</string>
   <string name="dot_accessibility_name">"Dot 副屏读取"</string>
-  <string name="dot_accessibility_description">"读取共享副屏上的按钮与文字，不读取主屏，也不授予点击或滑动权限。你可以随时在这里关闭。"</string>
+  <string name="dot_accessibility_description">"读取共享副屏的按钮和文字。另行授权主屏操作后，仅在本机核对主屏前景应用和窗口身份，不传输主屏节点，也不授予操作权限。"</string>
   <string name="dot_show_bubble">"显示副屏气泡"</string>
   <string name="dot_bubble_wait">"请先开始分享，等待助手读取副屏。"</string>
   <string name="dot_bubble_hint">"如果气泡没有出现，请点通知上的气泡按钮或检查气泡通知设置。"</string>
@@ -12,14 +12,25 @@
   <string name="dot_bubble_settings_unavailable">"请在 Android 系统设置中打开 Dot Ruto Bridge 的通知设置。"</string>
   <string name="dot_notice_owner">"我"</string>
   <string name="dot_notice_secondary_title">"正在分享副屏"</string>
-  <string name="dot_notice_secondary_body">"点按预览或接管副屏"</string>
+  <string name="dot_notice_bubble_channel">"Dot 副屏气泡"</string>
+  <string name="dot_notice_view">"查看副屏"</string>
+  <string name="dot_notice_review_return">"确认交还"</string>
+  <string name="dot_notice_waiting">"等待首次读取副屏"</string>
+  <string name="dot_notice_secondary_body">"允许远程查看和操作副屏"</string>
+  <string name="dot_notice_read_only">"远程只能查看副屏"</string>
+  <string name="dot_notice_offline">"MCP 未连接"</string>
+  <string name="dot_notice_connecting">"MCP 连接中"</string>
+  <string name="dot_notice_online">"MCP 已连接"</string>
+  <string name="dot_notice_reconnecting">"MCP 重连中"</string>
+  <string name="dot_notice_denied">"MCP 访问被拒"</string>
+  <string name="dot_notice_error">"MCP 连接失败"</string>
+  <string name="dot_notice_request_time">"%1$s · 申请剩余"</string>
+  <string name="dot_notice_share_time">"%1$s · 分享剩余"</string>
   <string name="dot_notice_main_channel">"Dot 屏幕活动"</string>
   <string name="dot_notice_main_title">"本地调试客户端已读取主屏"</string>
   <string name="dot_notice_main_body">"这是主屏，不是副屏。不需要时请停止共享。"</string>
   <string name="dot_notice_stop">"停止共享"</string>
-  <string name="dot_notice_sharing_channel">"Dot 共享状态"</string>
   <string name="dot_notice_sharing_title">"副屏共享已开启"</string>
-  <string name="dot_notice_sharing_body">"停止共享不会关闭 Ruto。"</string>
   <string name="dot_notice_debug_channel">"Dot 调试状态"</string>
   <string name="dot_notice_debug_title">"Dot 正在使用%1$s"</string>
   <string name="dot_notice_debug_body">"Android 调试有独立权限，不受共享开关控制。"</string>
@@ -40,4 +51,20 @@
   <string name="dot_help_verification">"远程查看和操作已暂停。请在手机上自行完成验证。"</string>
   <string name="dot_help_blocked">"远程查看和操作已暂停。请打开副屏，处理卡住的步骤。"</string>
   <string name="dot_help_uncertain">"远程查看和操作已暂停。请先核对上一步是否完成，避免重复提交。"</string>
+  <string name="dot_main_share">"分享主屏"</string>
+  <string name="dot_main_ask_control">"Dot 申请查看和操作主屏"</string>
+  <string name="dot_main_ask_view">"Dot 申请查看主屏"</string>
+  <string name="dot_main_control_active">"Dot 可以查看和操作主屏"</string>
+  <string name="dot_main_view_active">"Dot 只能查看主屏"</string>
+  <string name="dot_main_review_notice">"请在 3 分钟内到分享页确认。主屏尚未开放。"</string>
+  <string name="dot_main_active_notice">"请切到目标应用。结束主屏授权即可恢复副屏分享。"</string>
+  <string name="dot_main_review">"查看申请"</string>
+  <string name="dot_main_deny">"拒绝"</string>
+  <string name="dot_main_end">"结束主屏授权"</string>
+  <string name="dot_main_view">"仅允许查看"</string>
+  <string name="dot_main_control">"允许查看和操作"</string>
+  <string name="dot_main_paused">"副屏已暂停，MCP 保持连接。"</string>
+  <string name="dot_main_consent">"Dot 可通过 OpenAI 按需读取整块主屏，包括其他应用和通知。副屏将暂停。沿用本次分享时限，熄屏、断线或停止分享即失效。可在此处或通知中随时撤销。"</string>
+  <string name="dot_main_input_warning">"操作权限还允许启动应用、点按、滑动、导航和输入文字。操作前须通过已启用的无障碍服务核对前景应用。密码和付款请亲自处理。"</string>
+  <string name="dot_main_unavailable">"请在已解锁的手机主屏打开分享页，并检查连接。"</string>
 </resources>

@@ -43,7 +43,7 @@
   <string name="dot_bridge_043">"允許操作副螢幕（含 MCP）"</string>
   <string name="dot_bridge_044">"不允許啟動 App 或傳送輸入"</string>
   <string name="dot_bridge_045">"停止後會中斷隧道，本機 Token 也會失效。"</string>
-  <string name="dot_bridge_046">"保持待命前，請先允許通知，才能從通知隨時停止。"</string>
+  <string name="dot_bridge_046">"請允許「Ruto 背景服務與分享」通知，方便隨時停止分享。"</string>
   <string name="dot_bridge_047">"無法啟動本機分享。"</string>
   <string name="dot_bridge_048">"隱藏 Token"</string>
   <string name="dot_bridge_049">"顯示 Token"</string>
@@ -71,7 +71,7 @@
   <string name="dot_bridge_074">"設定已就緒，按「開始分享」會同時啟動隧道。"</string>
   <string name="dot_bridge_075">"設定已就緒，尚未連線。"</string>
   <string name="dot_bridge_076">"MCP 隧道設定"</string>
-  <string name="dot_bridge_077">"連線後，副螢幕截圖與可讀取的文字會經 OpenAI 傳送；MCP 不分享主螢幕。設定會加密保存在這台手機，按「完成」不會連線。"</string>
+  <string name="dot_bridge_077">"分享畫面和副螢幕可讀文字會經 OpenAI 傳輸。MCP 存取主螢幕須另行授權。設定會加密儲存在本機，按「完成」不會連線。"</string>
   <string name="dot_bridge_078">"在 OpenAI Platform 建立隧道後取得。"</string>
   <string name="dot_bridge_079">"使用有 Tunnels Read + Use 權限的金鑰。"</string>
   <string name="dot_bridge_080">"欄位格式不符，請核對隧道 ID 和金鑰。"</string>

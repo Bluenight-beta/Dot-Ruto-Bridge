@@ -1,8 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-  <string name="dot_debug_scope">"Local debug access is separate: an authorised local client can explicitly request the main screen. The MCP tunnel cannot."</string>
+  <string name="dot_debug_scope">"Local debug can explicitly read the main screen with its own credentials. MCP requires separate phone approval."</string>
   <string name="dot_accessibility_name">"Dot secondary display reader"</string>
-  <string name="dot_accessibility_description">"Reads buttons and text on the shared secondary display. It does not read the main screen or allow taps or swipes. You can turn it off here at any time."</string>
+  <string name="dot_accessibility_description">"Reads buttons and text on the shared secondary screen. With separate main-screen control approval, checks the focused app and window identity locally. Does not export main-screen nodes or grant input access."</string>
   <string name="dot_show_bubble">"Show preview bubble"</string>
   <string name="dot_bubble_wait">"Start sharing and wait for the assistant to read the secondary display."</string>
   <string name="dot_bubble_hint">"If no bubble appears, tap the bubble button on the notification or check Bubble settings."</string>
@@ -11,14 +11,25 @@
   <string name="dot_bubble_settings_unavailable">"Open notification settings for Dot Ruto Bridge in Android Settings."</string>
   <string name="dot_notice_owner">"Me"</string>
   <string name="dot_notice_secondary_title">"Secondary display shared"</string>
-  <string name="dot_notice_secondary_body">"Tap to preview or take over"</string>
+  <string name="dot_notice_bubble_channel">"Dot preview bubble"</string>
+  <string name="dot_notice_view">"View display"</string>
+  <string name="dot_notice_review_return">"Review handback"</string>
+  <string name="dot_notice_waiting">"Waiting for the first secondary display read"</string>
+  <string name="dot_notice_secondary_body">"Secondary display · Remote control allowed"</string>
+  <string name="dot_notice_read_only">"Secondary display · Remote viewing only"</string>
+  <string name="dot_notice_offline">"MCP offline"</string>
+  <string name="dot_notice_connecting">"MCP connecting"</string>
+  <string name="dot_notice_online">"MCP online"</string>
+  <string name="dot_notice_reconnecting">"MCP reconnecting"</string>
+  <string name="dot_notice_denied">"MCP denied"</string>
+  <string name="dot_notice_error">"MCP failed"</string>
+  <string name="dot_notice_request_time">"%1$s · Request expires in"</string>
+  <string name="dot_notice_share_time">"%1$s · Sharing ends in"</string>
   <string name="dot_notice_main_channel">"Dot display activity"</string>
   <string name="dot_notice_main_title">"Local debug client read the main screen"</string>
   <string name="dot_notice_main_body">"This was the main screen, not the secondary display. Stop sharing if it is no longer needed."</string>
   <string name="dot_notice_stop">"Stop sharing"</string>
-  <string name="dot_notice_sharing_channel">"Dot sharing status"</string>
   <string name="dot_notice_sharing_title">"Secondary display sharing is on"</string>
-  <string name="dot_notice_sharing_body">"Stopping sharing does not close Ruto."</string>
   <string name="dot_notice_debug_channel">"Dot debugging status"</string>
   <string name="dot_notice_debug_title">"Dot is using %1$s"</string>
   <string name="dot_notice_debug_body">"Android debugging uses its own permission, separate from sharing."</string>
@@ -39,4 +50,20 @@
   <string name="dot_help_verification">"Remote access paused. Complete verification yourself on the phone."</string>
   <string name="dot_help_blocked">"Remote access paused. Open the display to handle a blocked step."</string>
   <string name="dot_help_uncertain">"Remote access paused. Check whether the last step went through before continuing."</string>
+  <string name="dot_main_share">"Share main screen"</string>
+  <string name="dot_main_ask_control">"Dot requests main-screen control"</string>
+  <string name="dot_main_ask_view">"Dot requests a view of the main screen"</string>
+  <string name="dot_main_control_active">"Dot can view and control the main screen"</string>
+  <string name="dot_main_view_active">"Dot can view the main screen"</string>
+  <string name="dot_main_review_notice">"Review on the phone within 3 minutes. No access yet."</string>
+  <string name="dot_main_active_notice">"Switch to the intended app. End main access here to return to secondary sharing."</string>
+  <string name="dot_main_review">"Review request"</string>
+  <string name="dot_main_deny">"Decline"</string>
+  <string name="dot_main_end">"End main access"</string>
+  <string name="dot_main_view">"Allow viewing only"</string>
+  <string name="dot_main_control">"Allow viewing and control"</string>
+  <string name="dot_main_paused">"Secondary access is paused. MCP stays connected."</string>
+  <string name="dot_main_consent">"Dot can request images of the entire phone screen via OpenAI, including other apps and notifications. Secondary access pauses. The existing share timer still applies. Screen off, disconnect or stop ends main access. Revoke it here or in the notification."</string>
+  <string name="dot_main_input_warning">"Control also allows app launches, taps, swipes, navigation and typing. To send input, Dot must verify the focused app through the enabled accessibility service. Take over for passwords or payments."</string>
+  <string name="dot_main_unavailable">"Open the sharing page on the unlocked phone and check the connection."</string>
 </resources>

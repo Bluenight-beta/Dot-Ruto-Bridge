@@ -17,6 +17,9 @@ class MainActivity : ComponentActivity() {
     private val preview = mutableStateOf<String?>(null)
 
     companion object {
+        // Do not send the sharing UI, credentials or its approval buttons over MCP.
+        @Volatile private var started = 0
+        internal val visible get() = started > 0
         private const val OPEN_DOT = "com.rosan.ruto.dotbridge.OPEN_DOT"
         private const val PREVIEW = "com.rosan.ruto.dotbridge.PREVIEW."
         fun previewIntent(context: Context, id: String) = dotIntent(context).setAction(PREVIEW + id)
@@ -36,6 +39,17 @@ class MainActivity : ComponentActivity() {
         preview.value = DotShareController.preview.value?.takeIf {
             intent.action == PREVIEW + it.id && it.current()
         }?.id
+    }
+
+    override fun onStart() {
+        super.onStart()
+        started++
+        DotShareController.active.value?.session?.main?.onSharingUiOpened()
+    }
+
+    override fun onStop() {
+        started--
+        super.onStop()
     }
 
     override fun onResume() {

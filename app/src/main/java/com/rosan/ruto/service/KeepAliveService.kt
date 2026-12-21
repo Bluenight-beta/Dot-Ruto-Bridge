@@ -1,15 +1,16 @@
 package com.rosan.ruto.service
 
-import com.rosan.ruto.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.IBinder
+import androidx.annotation.MainThread
 import androidx.core.app.NotificationCompat
+import com.rosan.ruto.R
 import com.rosan.ruto.ruto.repo.RutoObserver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,74 +20,87 @@ import org.koin.core.component.inject
 class KeepAliveService : Service(), KoinComponent {
     private val ruto by inject<RutoObserver>()
 
-    private val CHANNEL_ID = "KeepAliveServiceChannel"
-    private val NOTIFICATION_ID = 1
-
     companion object {
+        internal const val CHANNEL_ID = "KeepAliveServiceChannel"
+        private const val NOTIFICATION_ID = 1
+
         var instance: KeepAliveService? = null
             private set
 
         fun isRunning(): Boolean = instance != null
 
         fun start(context: Context) {
-            val intent = Intent(context, KeepAliveService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            context.startForegroundService(Intent(context, KeepAliveService::class.java))
+        }
+
+        private fun createChannel(context: Context) {
+            context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, context.getString(R.string.ruto_keep_alive_channel),
+                    NotificationManager.IMPORTANCE_DEFAULT)
+            )
+        }
+
+        internal fun statusAllowed(context: Context): Boolean {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+            return manager.areNotificationsEnabled() &&
+                manager.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+        }
+
+        // Main-thread only. If service startup races the share, onStartCommand must use the
+        // current card too. A share never starts or stops the upstream service.
+        private var sharing: Notification? = null
+
+        @MainThread
+        internal fun updateSharing(context: Context, card: Notification?): Boolean {
+            sharing = card
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+            val current = card ?: instance?.idleNotification()
+            if (current == null) {
+                manager.cancel(NOTIFICATION_ID)
+                return false
             }
+            if (instance == null) createChannel(context)
+            if (!statusAllowed(context)) return false
+            manager.notify(NOTIFICATION_ID, current)
+            return true
         }
     }
 
     override fun onCreate() {
         super.onCreate()
         instance = this
-        createNotificationChannel()
+        createChannel(this)
+        // Upgrades can leave the old, separate sharing notification in the shade.
+        getSystemService(NotificationManager::class.java)?.cancel(8057)
         ruto.onInitialize(CoroutineScope(Dispatchers.IO))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = createNotification()
-        startForeground(NOTIFICATION_ID, notification)
+        startForeground(NOTIFICATION_ID, sharing ?: idleNotification())
         return START_STICKY
     }
 
     override fun onDestroy() {
+        if (sharing != null) stopForeground(STOP_FOREGROUND_DETACH)
         ruto.onDestroy()
         instance = null
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? {
-        return null
-    }
+    override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val serviceChannel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.ruto_keep_alive_channel),
-                NotificationManager.IMPORTANCE_DEFAULT
-            )
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(serviceChannel)
+    private fun idleNotification(): Notification {
+        val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
+            PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
         }
-    }
-
-    private fun createNotification(): Notification {
-        val pendingIntent = packageManager.getLaunchIntentForPackage(packageName)?.let {
-            android.app.PendingIntent.getActivity(
-                this,
-                0,
-                it,
-                android.app.PendingIntent.FLAG_IMMUTABLE
-            )
-        }
-
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.ruto_keep_alive_title))
             .setContentText(getString(R.string.ruto_keep_alive_body))
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentIntent(open)
+            .setSmallIcon(R.drawable.ic_dot_face)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setSilent(true)
             .build()
     }
 }

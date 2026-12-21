@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "dot-ruto-bridge",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "keywords": [
     "Dot Ruto Bridge",
     "Ruto",
@@ -24,15 +24,20 @@
     "回收副屏",
     "NOT_READY",
     "secondary display",
-    "handoff"
+    "handoff",
+    "看主屏",
+    "主螢幕",
+    "分享主屏",
+    "主屏授权",
+    "main screen"
   ],
-  "description": "使用已授權的 Ruto MCP 連線，讀取及操作 Android 副螢幕。",
+  "description": "使用已授權的 Ruto MCP 連線操作 Android 副螢幕。主螢幕需要本人另行授權。",
   "license": "Apache-2.0",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Dot Ruto Bridge",
-        "shortDescription": "透過 Ruto 讀取及操作 Android 副螢幕",
+        "shortDescription": "透過 Ruto 使用已授權的 Android 螢幕",
         "longDescription": "連接 Ruto 的私人 MCP 工具，在授權範圍內啟動應用程式、讀取畫面、操作介面並核對結果。須先在 Android 端啟動分享。",
         "developerName": "Dot Ruto Bridge",
         "category": "Productivity",

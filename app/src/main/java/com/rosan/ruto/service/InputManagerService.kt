@@ -54,10 +54,11 @@ class InputManagerService @Keep constructor(
         mode: Int = INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH,
         uid: Int = Process.INVALID_UID,
         displayId: Int = Display.DEFAULT_DISPLAY,
-        strict: Boolean = false
+        strict: Boolean = false,
+        explicitMain: Boolean = false
     ): Boolean {
-        if (strict && displayId <= 0) return false
-        if (displayId != 0) {
+        if (strict && (if (explicitMain) displayId != Display.DEFAULT_DISPLAY else displayId <= 0)) return false
+        if (displayId != 0 || explicitMain) {
             try {
                 val setter = setDisplayIdMethod
                 if (strict && setter == null) return false
@@ -79,18 +80,27 @@ class InputManagerService @Keep constructor(
 
     fun dotGesture(displayId: Int, gesture: String, x: Int, y: Int, endX: Int, endY: Int,
                    stillValid: () -> Boolean): Boolean {
-        if (displayId <= 0 || !stillValid()) return false
+        if (displayId <= 0) return false
+        return performGesture(displayId, gesture, x, y, endX, endY, false, stillValid)
+    }
+
+    internal fun mainGesture(gesture: String, x: Int, y: Int, endX: Int, endY: Int, stillValid: () -> Boolean) =
+        performGesture(Display.DEFAULT_DISPLAY, gesture, x, y, endX, endY, true, stillValid)
+
+    private fun performGesture(displayId: Int, gesture: String, x: Int, y: Int, endX: Int, endY: Int,
+                               main: Boolean, stillValid: () -> Boolean): Boolean {
+        if (!stillValid()) return false
         if (gesture == "double_tap") {
-            if (!dotGesture(displayId, "tap", x, y, x, y, stillValid)) return false
+            if (!performGesture(displayId, "tap", x, y, x, y, main, stillValid)) return false
             Thread.sleep(clickInterval)
-            return dotGesture(displayId, "tap", x, y, x, y, stillValid)
+            return performGesture(displayId, "tap", x, y, x, y, main, stillValid)
         }
         if (gesture !in setOf("tap", "long_press", "swipe")) return false
         val startTime = SystemClock.uptimeMillis()
         fun event(action: Int, px: Float, py: Float): Boolean {
             val e = MotionEvent.obtain(startTime, SystemClock.uptimeMillis(), action, px, py, 0)
             e.source = InputDevice.SOURCE_TOUCHSCREEN
-            return try { injectEvent2(e, displayId = displayId, strict = true) } finally { e.recycle() }
+            return try { injectEvent2(e, displayId = displayId, strict = true, explicitMain = main) } finally { e.recycle() }
         }
         if (!event(MotionEvent.ACTION_DOWN, x.toFloat(), y.toFloat())) return false
         var dx = x.toFloat()
@@ -118,7 +128,7 @@ class InputManagerService @Keep constructor(
             released = event(MotionEvent.ACTION_UP, dx, dy)
             return released
         } finally {
-            if (!released && stillValid()) runCatching { event(MotionEvent.ACTION_CANCEL, dx, dy) }
+            if (!released && (main || stillValid())) runCatching { event(MotionEvent.ACTION_CANCEL, dx, dy) }
         }
     }
 
@@ -188,17 +198,35 @@ class InputManagerService @Keep constructor(
     }
 
     fun dotNavigate(displayId: Int, kind: String, stillValid: () -> Boolean): Boolean {
+        if (displayId <= 0) return false
+        return performNavigation(displayId, kind, false, stillValid)
+    }
+
+    internal fun mainNavigate(kind: String, stillValid: () -> Boolean) =
+        performNavigation(Display.DEFAULT_DISPLAY, kind, true, stillValid)
+
+    private fun performNavigation(displayId: Int, kind: String, main: Boolean, stillValid: () -> Boolean): Boolean {
         val keycode = when (kind) {
             "back" -> KeyEvent.KEYCODE_BACK
             "home" -> KeyEvent.KEYCODE_HOME
             else -> return false
         }
-        if (displayId <= 0 || !stillValid()) return false
+        if (!stillValid()) return false
         val downTime = SystemClock.uptimeMillis()
-        if (!sendKeyEvent(keycode, KeyEvent.ACTION_DOWN, displayId, downTime, strict = true)) return false
-        Thread.sleep(clickDuration)
-        return if (stillValid()) sendKeyEvent(keycode, KeyEvent.ACTION_UP, displayId, downTime, strict = true)
-        else false
+        if (!sendKeyEvent(keycode, KeyEvent.ACTION_DOWN, displayId, downTime, strict = true, explicitMain = main)) return false
+        var released = false
+        try {
+            Thread.sleep(clickDuration)
+            if (!stillValid()) return false
+            released = sendKeyEvent(keycode, KeyEvent.ACTION_UP, displayId, downTime, strict = true, explicitMain = main)
+            return released
+        } finally {
+            if (main && !released) runCatching {
+                val cancel = KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keycode,
+                    0, 0, -1, 0, KeyEvent.FLAG_CANCELED, InputDevice.SOURCE_KEYBOARD)
+                injectEvent2(cancel, displayId = displayId, strict = true, explicitMain = true)
+            }
+        }
     }
 
     private fun sendKeyEvent(
@@ -206,14 +234,15 @@ class InputManagerService @Keep constructor(
         action: Int,
         displayId: Int,
         downTime: Long = SystemClock.uptimeMillis(),
-        strict: Boolean = false
+        strict: Boolean = false,
+        explicitMain: Boolean = false
     ): Boolean {
         val eventTime = SystemClock.uptimeMillis()
         val util = InputEventUtil(downTime, eventTime, action, keycode, 0)
         util.event.source = InputDevice.SOURCE_KEYBOARD
 
         try {
-            return injectEvent2(util.event, displayId = displayId, strict = strict)
+            return injectEvent2(util.event, displayId = displayId, strict = strict, explicitMain = explicitMain)
         } finally {
             util.recycle()
         }

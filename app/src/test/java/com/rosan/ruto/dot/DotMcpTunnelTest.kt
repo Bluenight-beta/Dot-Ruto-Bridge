@@ -44,7 +44,7 @@ class DotMcpTunnelTest {
 
     private fun start(server: DotSnapshotServer) = tunnel.start(
         "tunnel_" + "a".repeat(32), "x".repeat(32), server::isActive,
-        { _, _ -> error("Unexpected capture") }, { error("Unexpected observation") },
+        { _, _, _ -> error("Unexpected capture") }, { _, _ -> error("Unexpected observation") },
         { invalidations.incrementAndGet() }, { error("Unexpected nodes") },
         null, null, null, null, null, null, null, null
     )

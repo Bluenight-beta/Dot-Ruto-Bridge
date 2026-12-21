@@ -1,6 +1,10 @@
 package com.rosan.ruto.dot
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.os.Build
 import android.os.SystemClock
 import com.rosan.ruto.device.DeviceManager
@@ -26,14 +30,23 @@ internal object DotShareController {
         val stayOn: Boolean,
         val canInteract: Boolean
     ) {
+        val stopAction = "stop." + UUID.randomUUID()
+        var noticeTurn = DotNoticeTurn(session.control.value)
         var notice: Job? = null
         val mcp = DotMcpTunnel()
         var expiry: Job? = null
+        var requestTimeout: Job? = null
+        val screenOff = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_SCREEN_OFF) session.control.value.main?.let(session.main::revoke)
+            }
+        }
     }
 
     class Preview(val session: DotShareSession, val target: DotScreen) {
         // A local UI reference only. Never pass a display ID or the socket credential in an intent.
         val id = UUID.randomUUID().toString()
+        val bubbles = DotBubbleWindows()
         var announced = false
         fun current() = active.value?.let { it.session === session && it.server.isActive && session.target === target } == true
     }
@@ -66,34 +79,59 @@ internal object DotShareController {
         server = DotSnapshotServer({ next.snapshot() }, create, release, null, if (stayOn) 0 else 10, { next.snapshotMain() }, {
             scope.launch {
                 val now = mutableActive.value
-                if (now?.session === next && now.server.isActive) DotConnectNotice.mainConnected(app)
+                if (now?.session === next && now.server.isActive) DotConnectNotice.mainConnected(now)
             }
         }, { next.snapshot(full = true) }, gesture, { next.nodes() },
             if (canCreate) DotSnapshotServer.Preset { key ->
                 DotDisplayPreset.entries.firstOrNull { it.key == key }?.let(next::debugPreset) == true
             } else null, { next.observe() }, null, SystemClock::elapsedRealtimeNanos, next::socketGuard)
         val entry = Active(app, next, server, canCreate, stayOn, canInteract)
+        try {
+            ContextCompat.registerReceiver(app, entry.screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED)
+        } catch (e: RuntimeException) {
+            next.close()
+            server.close()
+            throw e
+        }
         mutableActive.value = entry
-        DotConnectNotice.listening(app)
         entry.notice = scope.launch {
             var announced: Preview? = null
-            var announcedTurn: DotControl? = null
-            combine(next.screen, next.lastRead, next.control) { screen, read, turn -> Triple(screen, read, turn) }
-                .collect { (screen, read, turn) ->
-                    if (mutableActive.value !== entry || !server.isActive ||
-                        screen !== next.target || turn !== next.control.value) return@collect
-                    // Keep the local entry usable even before the first remote read or after a
-                    // disconnect. Only announce a conversation after an actual read, a local takeover or a request for help.
+            var lastStatus: DotMcpTunnel.Status? = null
+            combine(next.screen, next.lastRead, next.control, entry.mcp.status) { _, _, _, _ -> Unit }
+                .collect {
+                    if (mutableActive.value !== entry || !server.isActive) return@collect
+                    val screen = next.target
+                    val turn = next.control.value
+                    val status = entry.mcp.status.value
+                    val changedTurn = entry.noticeTurn.control !== turn
+                    val previous = mutablePreview.value
                     val link = screen?.let {
-                        mutablePreview.value?.takeIf { it.target === screen } ?: Preview(next, screen)
+                        previous?.takeIf { it.target === screen } ?: Preview(next, screen)
+                    }
+                    // A main request can precede the first read. It never enables a bubble.
+                    val notice = link?.takeIf { turn.main == null &&
+                        (it.announced || next.lastRead.value === screen || turn.owner || turn.request != null) }
+                    if (previous === link && notice === announced && !changedTurn && status == lastStatus)
+                        return@collect
+                    if (previous != null && (previous !== link || (announced != null && turn.main != null))) {
+                        DotPreviewNotice.clear(app)
                     }
                     mutablePreview.value = link
-                    val notice = link?.takeIf { read === screen || turn.paused || announced === it }
-                    if (notice === announced && (notice == null || announcedTurn === turn)) return@collect
+                    if (changedTurn) {
+                        entry.noticeTurn = DotNoticeTurn(turn)
+                        entry.requestTimeout?.cancel()
+                        turn.main?.takeIf { it.pending }?.let { grant ->
+                            entry.requestTimeout = launch {
+                                delay((requireNotNull(grant.pendingUntil) - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                                next.main.revoke(grant)
+                            }
+                        }
+                    }
                     notice?.announced = true
                     announced = notice
-                    announcedTurn = turn
-                    DotConnectNotice.listening(app, notice)
+                    lastStatus = status
+                    DotConnectNotice.listening(entry, notice, changedTurn)
                 }
         }
         server.onClosed {
@@ -112,7 +150,8 @@ internal object DotShareController {
         entry.session.clearMcpFrame()
         return entry.mcp.start(
             id, key, { mutableActive.value === entry && entry.server.isActive },
-            entry.session::snapshotForMcp, { entry.session.observeForMcp(entry.canInteract, it) },
+            entry.session::snapshotForMcp,
+            { recheck, allowed -> entry.session.observeForMcp(entry.canInteract, recheck, allowed) },
             entry.session::clearMcpFrame, entry.session::nodesForMcp,
             selectPreset = if (entry.canCreate && entry.canInteract) entry.session::presetForMcp else null,
             createDisplay = if (entry.canCreate) entry.session::create else null,
@@ -122,7 +161,8 @@ internal object DotShareController {
             sendGesture = if (entry.canInteract) entry.session::gestureForMcp else null,
             sendText = if (entry.canInteract) entry.session::textForMcp else null,
             navigate = if (entry.canInteract) entry.session::navigateForMcp else null,
-            requestHelp = if (entry.canInteract) entry.session::requestHelpForMcp else null
+            requestHelp = if (entry.canInteract) entry.session::requestHelpForMcp else null,
+            main = entry.session.main
         )
     }
 
@@ -134,9 +174,11 @@ internal object DotShareController {
         old.notice?.cancel()
         mutablePreview.value = null
         old.expiry?.cancel()
+        old.requestTimeout?.cancel()
         old.session.close()
         old.mcp.stop()
         old.server.close()
+        runCatching { old.context.unregisterReceiver(old.screenOff) }
         DotConnectNotice.clear(old.context)
     }
 }

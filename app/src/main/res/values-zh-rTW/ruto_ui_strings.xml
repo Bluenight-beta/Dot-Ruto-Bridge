@@ -123,8 +123,8 @@
   <string name="ruto_input_result">"%1$s · %2$s · %3$s"</string>
   <string name="ruto_task_format_error">"模型回傳了不支援的格式。"</string>
   <string name="ruto_task_complete">"已完成：%1$s"</string>
-  <string name="ruto_keep_alive_channel">"Ruto 背景服務"</string>
+  <string name="ruto_keep_alive_channel">"Ruto 背景服務與分享"</string>
   <string name="ruto_keep_alive_title">"Ruto 服務"</string>
-  <string name="ruto_keep_alive_body">"Ruto 正在背景執行。"</string>
+  <string name="ruto_keep_alive_body">"正在背景執行，未分享螢幕"</string>
   <string name="ruto_splash_logo">"Ruto 標誌"</string>
 </resources>

@@ -10,4 +10,6 @@ interface IActivityManager {
     void startActivity(in Intent intent, int displayId);
 
     boolean startDotApp(in String packageName, int displayId, in String expectedUniqueId);
+
+    boolean startDotMainApp(in String packageName, in String expectedUniqueId);
 }

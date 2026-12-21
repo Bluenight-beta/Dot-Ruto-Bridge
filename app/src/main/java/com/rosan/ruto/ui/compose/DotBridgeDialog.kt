@@ -1,6 +1,5 @@
 package com.rosan.ruto.ui.compose
 
-import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.ShortcutManager
 import android.content.ClipData
@@ -45,8 +44,10 @@ import com.rosan.ruto.device.DeviceManager
 import com.rosan.ruto.dot.DotAdbPresence
 import com.rosan.ruto.dot.DotDisplayPreset
 import com.rosan.ruto.dot.DotScreen
-import com.rosan.ruto.dot.DotConnectNotice
+import com.rosan.ruto.dot.DotPreviewNotice
+import com.rosan.ruto.service.KeepAliveService
 import com.rosan.ruto.dot.messageRes
+import com.rosan.ruto.dot.titleRes
 import com.rosan.ruto.dot.DotShareController
 import com.rosan.ruto.dot.DotMcpTunnel
 import com.rosan.ruto.dot.DotMcpCredentialStore
@@ -124,6 +125,7 @@ fun DotBridgeScreen(onClose: () -> Unit, onPreview: (String) -> Unit) {
     val turn = link?.session?.control?.collectAsState()?.value
     val owner = turn?.owner == true
     val request = turn?.request
+    val main = turn?.main
     var defaultPreset by rememberSaveable { mutableStateOf(DotDisplayPreset.PORTRAIT_NATIVE.name) }
     val preset = DotDisplayPreset.valueOf(defaultPreset)
     val inactivePreset = remember(preset) { kotlinx.coroutines.flow.MutableStateFlow(preset) }
@@ -169,6 +171,7 @@ fun DotBridgeScreen(onClose: () -> Unit, onPreview: (String) -> Unit) {
         null -> t(R.string.dot_bridge_006)
     }
     val phase = when {
+        main != null -> t(main.titleRes)
         link == null -> t(R.string.dot_bridge_007)
         request != null -> t(R.string.dot_help_title)
         owner -> t(R.string.dot_owner_active)
@@ -213,6 +216,7 @@ fun DotBridgeScreen(onClose: () -> Unit, onPreview: (String) -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(t(R.string.dot_bridge_028), style = MaterialTheme.typography.labelLarge)
                     Text(when {
+                        main != null -> t(main.titleRes)
                         adbChannel != null -> t(R.string.dot_bridge_029, debugLabel)
                         request != null -> t(R.string.dot_help_title)
                         owner -> t(R.string.dot_owner_active)
@@ -225,10 +229,14 @@ fun DotBridgeScreen(onClose: () -> Unit, onPreview: (String) -> Unit) {
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
+            if (link != null && !owner && request == null) {
+                DotMainControls(link, main, mcpStatus == DotMcpTunnel.Status.READY)
+            }
             Card(Modifier.fillMaxWidth(), colors = stateColors) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(t(R.string.dot_bridge_034), style = MaterialTheme.typography.titleMedium)
-                    if (request != null) Text(t(request.reason.messageRes), style = MaterialTheme.typography.bodySmall)
+                    if (main != null) Text(t(R.string.dot_main_paused), style = MaterialTheme.typography.bodySmall)
+                    else if (request != null) Text(t(request.reason.messageRes), style = MaterialTheme.typography.bodySmall)
                     else if (owner) Text(t(R.string.dot_owner_hint), style = MaterialTheme.typography.bodySmall)
                     else if (link?.canCreate ?: dynamic)
                         Text(t(R.string.dot_bridge_035), style = MaterialTheme.typography.bodySmall)
@@ -256,7 +264,7 @@ fun DotBridgeScreen(onClose: () -> Unit, onPreview: (String) -> Unit) {
                                 DotShareController.stop()
                                 revealToken = false
                                 refresh++
-                            } else if (stayOn && context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() != true) {
+                            } else if (stayOn && !KeepAliveService.statusAllowed(context)) {
                                 error = t(R.string.dot_bridge_046)
                             } else try {
                                 DotShareController.start(context, device, if (dynamic) null else selected,
@@ -277,15 +285,15 @@ fun DotBridgeScreen(onClose: () -> Unit, onPreview: (String) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    preview?.takeIf { it.current() }?.let { entry ->
+                    preview?.takeIf { main == null && it.current() }?.let { entry ->
                         TextButton(onClick = { if (entry.current()) onPreview(entry.id) }) {
                             Text(t(R.string.dot_open_display))
                         }
                     }
-                    if ((working || turn?.paused == true) && Build.VERSION.SDK_INT >= 30) {
+                    if (main == null && (working || turn?.paused == true) && Build.VERSION.SDK_INT >= 30) {
                         TextButton(onClick = {
                             val current = DotShareController.preview.value
-                            scope.launch { DotConnectNotice.requestBubble(context, current) }
+                            scope.launch { DotPreviewNotice.requestBubble(context, current) }
                         }) { Text(t(R.string.dot_show_bubble)) }
                         TextButton(onClick = {
                             val settings = Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS)

@@ -23,7 +23,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class DotNodes(val json: String, val current: () -> Boolean)
-internal class DotPacket(val jpeg: ByteArray, val metadata: JSONObject, val current: () -> Boolean)
+internal class DotPacket(
+    val jpeg: ByteArray, val metadata: JSONObject, val current: () -> Boolean, val sameJpeg: Boolean = false,
+    val stillRetained: (() -> Boolean)? = null
+)
 
 internal class DotShareSession(
     private val device: DeviceManager,
@@ -36,6 +39,7 @@ internal class DotShareSession(
     shareActive: () -> Boolean
 ) {
     private val state = DotShareState(selected, canCreate, shareActive, SystemClock::elapsedRealtime)
+    val main = DotMainBridge(device, app, state, ::canView)
     private val mutablePreset = MutableStateFlow(initialPreset)
     private val mutableAction = MutableStateFlow<String?>(null)
     val preset = mutablePreset.asStateFlow()
@@ -214,7 +218,9 @@ internal class DotShareSession(
 
     private fun canInput(display: DotScreen) = state.active() && target == display && canView()
 
-    private suspend fun input(seen: DotObservation, action: suspend (() -> Boolean) -> Boolean) {
+    private suspend fun input(
+        seen: DotObservation, mcpKind: DotInputKind?, action: suspend (() -> Boolean) -> Boolean
+    ) {
         val display = seen.screen
         val dm = device.getDisplayManager()
         fun valid(): Boolean {
@@ -227,7 +233,9 @@ internal class DotShareSession(
             return true
         }
         valid()
-        if (!action(::valid)) {
+        val accepted = if (mcpKind == null) action(::valid)
+            else state.dispatchMcpInput(mcpKind) { action(::valid) }
+        if (!accepted) {
             state.checkActive()
             fail(DotReason.ANDROID_REJECTED)
         }
@@ -235,7 +243,7 @@ internal class DotShareSession(
 
     fun textForMcp(token: String, kind: String, text: String, allowed: () -> Boolean) = command(allowed) {
         val seen = state.consume(token)
-        input(seen) { valid ->
+        input(seen, DotInputKind.TEXT) { valid ->
             device.getInputMethodManager().textOnDisplay(seen.screen.id, kind, text, valid) { canInput(seen.screen) }
         }
         true
@@ -243,24 +251,36 @@ internal class DotShareSession(
 
     fun navigateForMcp(token: String, kind: String, allowed: () -> Boolean) = command(allowed) {
         val seen = state.consume(token)
-        input(seen) { valid -> device.getInputManager().dotNavigate(seen.screen.id, kind, valid) }
+        input(seen, DotInputKind.NAVIGATION) { valid -> device.getInputManager().dotNavigate(seen.screen.id, kind, valid) }
         appWindow.expect(null)
         true
     }
 
     fun gestureForMcp(token: String, verb: String, x: Int, y: Int, ex: Int, ey: Int, allowed: () -> Boolean) =
-        command(allowed) { gesture(state.consume(token), verb, x, y, ex, ey) }
+        command(allowed) {
+            val seen = state.consume(token)
+            val kind = when (verb) {
+                "tap" -> DotInputKind.TAP
+                "double_tap" -> DotInputKind.DOUBLE_TAP
+                "long_press" -> DotInputKind.LONG_PRESS
+                "swipe" -> DotInputKind.SWIPE
+                else -> fail(DotReason.ANDROID_REJECTED)
+            }
+            gesture(seen, verb, x, y, ex, ey, kind)
+        }
 
     fun dispatchTapOrSwipe(verb: String, x: Int, y: Int, ex: Int, ey: Int) =
         command { gesture(state.consume(null), verb, x, y, ex, ey) }
 
-    private suspend fun gesture(seen: DotObservation, verb: String, x: Int, y: Int, endX: Int, endY: Int): Boolean {
+    private suspend fun gesture(
+        seen: DotObservation, verb: String, x: Int, y: Int, endX: Int, endY: Int, mcpKind: DotInputKind? = null
+    ): Boolean {
         seen.checkBounds(x, y, endX, endY)
         val sx = seen.sourceWidth.toDouble() / seen.width
         val sy = seen.sourceHeight.toDouble() / seen.height
         var ok = false
         try {
-            input(seen) { valid ->
+            input(seen, mcpKind) { valid ->
                 device.getInputManager().dotGesture(seen.screen.id, verb, (x * sx).toInt(), (y * sy).toInt(),
                     (endX * sx).toInt(), (endY * sy).toInt(), valid)
             }
@@ -283,7 +303,8 @@ internal class DotShareSession(
     }
 
     private suspend fun readNodes(remote: Boolean): DotNodes? {
-        if (remote) state.clearRemote()
+        val readCurrent = state.deliveryCheck()
+        if (remote) state.beginRemoteRead()
         val display = current()
         val dm = device.getDisplayManager()
         val info = output(dm, display)
@@ -295,12 +316,16 @@ internal class DotShareSession(
         output(dm, display, seen)
         verifyForeground(display, window)
         if (data == null) return null
-        state.record(seen, remoteRead = remote, control = false)
-        return DotNodes(data.toString(), state.deliveryCheck())
+        state.record(seen, remoteRead = remote, control = false, readCurrent = readCurrent)
+        return DotNodes(data.toString(), readCurrent)
     }
 
-    private suspend fun capture(full: Boolean, combined: Boolean, remote: Boolean, control: Boolean): DotPacket {
-        if (remote) state.clearRemote()
+    private suspend fun capture(
+        full: Boolean, combined: Boolean, remote: Boolean, control: Boolean,
+        query: DotImageQuery? = null, allowRecheck: Boolean = false
+    ): DotPacket {
+        val readCurrent = state.deliveryCheck()
+        val previous = if (remote) state.beginRemoteRead(query) else null
         // Only a fresh image can recover a temporarily unreadable, still-owned display.
         val display = target ?: state.allocated ?: fail(DotReason.NOT_READY)
         val dm = device.getDisplayManager()
@@ -308,8 +333,14 @@ internal class DotShareSession(
         val window = foreground(display)
         val service = DotAccessibilityService.active
         state.checkActive()
+        // PixelCopy scales at the source. Never resize an observation used for input.
+        val edge = when {
+            full -> 0
+            query?.preview == true -> 640
+            else -> 1280
+        }
         val bitmap = dm.captureDotFrame(display.id, display.uniqueId, info.logicalWidth, info.logicalHeight,
-            if (full) 0 else 1280)?.bitmap ?: run {
+            edge)?.bitmap ?: run {
             state.invalidate()
             val after = output(dm, display)
             if (after.logicalWidth != info.logicalWidth || after.logicalHeight != info.logicalHeight)
@@ -317,8 +348,15 @@ internal class DotShareSession(
             fail(DotReason.NOT_READY)
         }
         val seen = DotObservation(display, bitmap.width, bitmap.height, info.logicalWidth, info.logicalHeight, window)
+        val pixels: ByteArray?
         val jpeg = try {
             state.checkActive()
+            val verify = remote && ((control && allowRecheck) || state.canRecheck(previous))
+            pixels = if (verify && !window?.packageName.isNullOrBlank() && canView()) {
+                DotPixelDigest.compute(seen.width, seen.height) { stripe, y, rows ->
+                    bitmap.getPixels(stripe, 0, seen.width, 0, y, seen.width, rows)
+                }
+            } else null
             val buffer = ByteArrayOutputStream()
             if (!bitmap.compress(Bitmap.CompressFormat.JPEG, if (full) 87 else 72, buffer)) fail(DotReason.NOT_READY)
             buffer.toByteArray()
@@ -349,17 +387,41 @@ internal class DotShareSession(
                     else -> "no_nodes"
                 }).put("nodes", nodes)
         }
-        state.record(seen, remote, control, captured = true)?.let {
-            metadata.put("frame_id", it).put("frame_expires_in_seconds", 30)
+        val image = query?.let {
+            DotImageReference.compare(previous, it, seen, jpeg, SystemClock.elapsedRealtime())
         }
-        return DotPacket(jpeg, metadata, state.deliveryCheck())
+        val sameJpeg = image != null && image === previous
+        if (image != null) {
+            metadata.put("image_id", image.id)
+            if (!combined) metadata.put("image_width", seen.width).put("image_height", seen.height)
+                .put("image_status", if (sameJpeg) "same_jpeg" else "image_included")
+        }
+        state.record(seen, remote, control, captured = true, image = image, pixels = pixels,
+            readCurrent = readCurrent)?.let {
+            if (allowRecheck) metadata.put("recheck_available", state.canRecheck())
+            metadata.put("frame_id", it).put("frame_expires_in_seconds", 30)
+            // Only a control-authorized MCP observation receives this hint. Never replay it.
+            state.lastMcpInput()?.let { receipt ->
+                metadata.put("last_mcp_input", JSONObject()
+                    .put("sequence", receipt.sequence)
+                    .put("kind", receipt.kind.name)
+                    .put("status", receipt.status.name))
+            }
+        }
+        val retained = sameJpeg && state.canRecheck()
+        if (retained) metadata.put("frame_retained", true)
+        return DotPacket(jpeg, metadata, readCurrent, sameJpeg,
+            stillRetained = if (retained) ({ state.canRecheck(image) }) else null)
     }
 
-    fun observeForMcp(allowControl: Boolean, allowed: () -> Boolean): DotPacket =
-        command(allowed) { capture(full = false, combined = true, remote = true, control = allowControl) }
+    fun observeForMcp(allowControl: Boolean, allowRecheck: Boolean = false, allowed: () -> Boolean): DotPacket =
+        command(allowed) {
+            capture(full = false, combined = true, remote = true, control = allowControl,
+                query = DotImageQuery(), allowRecheck = allowRecheck)
+        }
 
-    fun snapshotForMcp(full: Boolean, allowed: () -> Boolean): DotPacket =
-        command(allowed) { capture(full, combined = false, remote = true, control = false) }
+    fun snapshotForMcp(full: Boolean, query: DotImageQuery?, allowed: () -> Boolean): DotPacket =
+        command(allowed) { capture(full, combined = false, remote = true, control = false, query = query) }
 
     fun observe(): ByteArray = command {
         val packet = capture(full = false, combined = true, remote = false, control = false)
@@ -398,7 +460,7 @@ internal class DotShareSession(
         val viewer = currentCoroutineContext()
         state.submitLocal({ viewer.isActive && control.value === turn }) {
             state.recordPreview(null, 0)
-            if (target !== expected || !canView()) return@submitLocal null
+            if (turn.main != null || target !== expected || !canView()) return@submitLocal null
             val dm = device.getDisplayManager()
             val info = output(dm, expected)
             val window = if (turn.owner) foreground(expected) else null

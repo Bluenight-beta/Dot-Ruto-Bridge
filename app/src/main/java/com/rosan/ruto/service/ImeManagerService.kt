@@ -80,6 +80,18 @@ class ImeManagerService @Keep constructor(
     internal suspend fun textOnDisplay(
         displayId: Int, kind: String, text: String, verifyOutput: () -> Boolean, stillAllowed: () -> Boolean
     ): Boolean {
+        if (displayId <= 0) return false
+        return sendToEditor(displayId, kind, text, null, verifyOutput, stillAllowed)
+    }
+
+    internal suspend fun textOnMain(
+        expectedPackage: String, kind: String, text: String, verifyOutput: () -> Boolean, stillAllowed: () -> Boolean
+    ): Boolean = sendToEditor(android.view.Display.DEFAULT_DISPLAY, kind, text, expectedPackage, verifyOutput, stillAllowed)
+
+    private suspend fun sendToEditor(
+        displayId: Int, kind: String, text: String, mainPackage: String?,
+        verifyOutput: () -> Boolean, stillAllowed: () -> Boolean
+    ): Boolean {
         if (!stillAllowed() || !verifyOutput()) return false
         val switched = getCurrentImeId() != myImeId
         try {
@@ -100,7 +112,7 @@ class ImeManagerService @Keep constructor(
                 for (attempt in 0 until if (switched && editor == null) 20 else 1) {
                     if (!stillAllowed() || !verifyOutput()) return false
                     val result = if (getCurrentImeId() == myImeId) withContext(Dispatchers.Main) {
-                        if (stillAllowed()) MyInputMethodService.INSTANCE?.commitOnDisplay(displayId, part, editor) else null
+                        if (stillAllowed()) MyInputMethodService.INSTANCE?.commitOnDisplay(displayId, part, editor, mainPackage) else null
                     } else null
                     if (result != null) {
                         if (!result.second) return false

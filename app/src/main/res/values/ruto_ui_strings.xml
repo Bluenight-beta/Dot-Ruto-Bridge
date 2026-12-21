@@ -123,8 +123,8 @@
   <string name="ruto_input_result">"%1$s · %2$s · %3$s"</string>
   <string name="ruto_task_format_error">"The model returned an unsupported response format."</string>
   <string name="ruto_task_complete">"Completed: %1$s"</string>
-  <string name="ruto_keep_alive_channel">"Ruto background service"</string>
+  <string name="ruto_keep_alive_channel">"Ruto service and sharing"</string>
   <string name="ruto_keep_alive_title">"Ruto service"</string>
-  <string name="ruto_keep_alive_body">"Ruto is running in the background."</string>
+  <string name="ruto_keep_alive_body">"Running in the background · Screen sharing is off"</string>
   <string name="ruto_splash_logo">"Ruto logo"</string>
 </resources>

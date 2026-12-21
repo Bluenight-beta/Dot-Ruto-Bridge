@@ -43,7 +43,7 @@
   <string name="dot_bridge_043">"Secondary control allowed, including MCP"</string>
   <string name="dot_bridge_044">"App launch and input disabled"</string>
   <string name="dot_bridge_045">"Stopping ends sharing, closes the tunnel and invalidates the local Token."</string>
-  <string name="dot_bridge_046">"Allow notifications first so you can stop ongoing sharing from the notification."</string>
+  <string name="dot_bridge_046">"Allow notifications for Ruto service and sharing so you can stop sharing at any time."</string>
   <string name="dot_bridge_047">"Can\'t start local sharing."</string>
   <string name="dot_bridge_048">"Hide Token"</string>
   <string name="dot_bridge_049">"Show Token"</string>
@@ -71,7 +71,7 @@
   <string name="dot_bridge_074">"Ready. The tunnel starts when you tap Start sharing."</string>
   <string name="dot_bridge_075">"Ready, not connected."</string>
   <string name="dot_bridge_076">"MCP tunnel settings"</string>
-  <string name="dot_bridge_077">"When connected, secondary screenshots and available text go through OpenAI. The main screen is not shared through MCP. Settings are stored encrypted on this phone; Done does not connect."</string>
+  <string name="dot_bridge_077">"Shared images and available secondary text go through OpenAI. MCP needs separate approval for the main screen. Settings are encrypted locally. Done does not connect."</string>
   <string name="dot_bridge_078">"Get this after creating a tunnel in OpenAI Platform."</string>
   <string name="dot_bridge_079">"Use a key with Tunnels Read + Use."</string>
   <string name="dot_bridge_080">"Check the tunnel ID and key format."</string>

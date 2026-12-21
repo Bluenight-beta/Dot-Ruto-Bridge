@@ -42,8 +42,8 @@ internal class DotMcpTunnel(
     }
 
     @Synchronized fun start(
-        id: String, secret: String, shareActive: () -> Boolean, captureSecondary: (Boolean, () -> Boolean) -> DotPacket,
-        observeSecondary: (() -> Boolean) -> DotPacket, invalidate: () -> Unit,
+        id: String, secret: String, shareActive: () -> Boolean, captureSecondary: (Boolean, DotImageQuery?, () -> Boolean) -> DotPacket,
+        observeSecondary: (Boolean, () -> Boolean) -> DotPacket, invalidate: () -> Unit,
         readNodes: (() -> Boolean) -> DotNodes,
         selectPreset: ((String, DotDisplayPreset, () -> Boolean) -> Boolean)?,
         createDisplay: ((() -> Boolean) -> Boolean)?, releaseDisplay: ((() -> Boolean) -> Boolean)?,
@@ -51,10 +51,11 @@ internal class DotMcpTunnel(
         sendText: ((String, String, String, () -> Boolean) -> Boolean)?,
         navigate: ((String, String, () -> Boolean) -> Boolean)?,
         requestHelp: ((DotHelpReason, () -> Boolean) -> DotHelpRequest)? = null,
+        main: DotMainBridge? = null,
     ): Boolean {
         if (active != null || !shareActive() || !validCredentials(id, secret)) return false
         val worker = Worker(id, secret, shareActive, captureSecondary, observeSecondary, invalidate, readNodes,
-            selectPreset, createDisplay, releaseDisplay, launchApp, prepareApp, sendGesture, sendText, navigate, requestHelp)
+            selectPreset, createDisplay, releaseDisplay, launchApp, prepareApp, sendGesture, sendText, navigate, requestHelp, main)
         active = worker
         status.value = Status.CONNECTING
         Thread({ worker.run() }, "DotMcpTunnel").apply { isDaemon = true; start() }
@@ -80,7 +81,7 @@ internal class DotMcpTunnel(
 
     private inner class Worker(
         private val id: String, private val secret: String, private val shareActive: () -> Boolean,
-        private val capture: (Boolean, () -> Boolean) -> DotPacket, private val observe: (() -> Boolean) -> DotPacket,
+        private val capture: (Boolean, DotImageQuery?, () -> Boolean) -> DotPacket, private val observe: (Boolean, () -> Boolean) -> DotPacket,
         val invalidate: () -> Unit,
         private val readNodes: (() -> Boolean) -> DotNodes,
         private val selectPreset: ((String, DotDisplayPreset, () -> Boolean) -> Boolean)?,
@@ -91,6 +92,7 @@ internal class DotMcpTunnel(
         private val sendText: ((String, String, String, () -> Boolean) -> Boolean)?,
         private val navigate: ((String, String, () -> Boolean) -> Boolean)?,
         private val requestHelp: ((DotHelpReason, () -> Boolean) -> DotHelpRequest)?,
+        private val main: DotMainBridge?,
     ) {
         private val instance = UUID.randomUUID().toString()
         private val attemptedActions = linkedMapOf<String, Long>()
@@ -174,6 +176,7 @@ internal class DotMcpTunnel(
             val result = JSONObject().put("jsonrpc", "2.0").put("id", rpcId)
             val args = rpc.optJSONObject("params")
             var frameCurrent: (() -> Boolean)? = null
+            var refreshHint: (() -> Unit)? = null
             val payload = respondSafely { when (method) {
                 "initialize" -> JSONObject()
                     .put("protocolVersion", args?.optString("protocolVersion")?.takeIf {
@@ -183,8 +186,20 @@ internal class DotMcpTunnel(
                     .put("serverInfo", JSONObject().put("name", "ruto-dot-secondary").put("version", "0.1.0"))
                 "ping" -> JSONObject()
                 "tools/list" -> JSONObject().put("tools", JSONArray()
-                    .put(tool("read_secondary_screen", "Read one fresh frame from the already shared secondary display."))
-                    .put(tool("observe_secondary_screen", "Read the shared secondary screenshot and matching accessibility nodes if available."))
+                    .put(tool("read_secondary_screen",
+                        "Read the shared secondary display. Use preview for a quick look, standard for text. " +
+                            "With size or if_image_id, returns image_id. Supply the last image_id at the same " +
+                            "size to omit identical JPEG bytes. same_jpeg cannot verify an action. No input token.",
+                        properties = JSONObject()
+                            .put("size", JSONObject().put("type", "string")
+                                .put("enum", JSONArray(listOf("standard", "preview"))))
+                            .put("if_image_id", JSONObject().put("type", "string")
+                                .put("description", "Optional image_id from the last read or observation, never frame_id."))))
+                    .put(tool("observe_secondary_screen",
+                        "Read a fresh standard image and available nodes. Before an expected read-only recheck, " +
+                            "opt in with allow_recheck. Only frame_retained=true on a matching standard read " +
+                            "preserves the original unused frame_id under its original deadline.",
+                        properties = JSONObject().put("allow_recheck", JSONObject().put("type", "boolean"))))
                     .put(tool("read_secondary_nodes", "Read only the shared secondary display's accessible nodes in source pixels, without an image or input token."))
                     .put(tool("read_secondary_detail", "Read one full-size JPEG from the shared secondary display for fine detail. Does not issue an input token."))
                     .put(tool("set_secondary_display_preset", "Change only this share's existing temporary display to a supported preset. Requires management, control and a fresh single-use frame_id. Observe again after resizing.",
@@ -218,12 +233,50 @@ internal class DotMcpTunnel(
                         required = listOf("reason")))
                     .put(tool("wait_secondary_screen", "Wait briefly for the shared screen to settle without sending input. Accepts 1 to 5 seconds.",
                         properties = JSONObject().put("seconds", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 5)),
-                        required = listOf("seconds"))))
+                        required = listOf("seconds")))
+                    .also { if (main != null) addMainTools(it) })
 
                 "tools/call" -> {
                     val inputs = args?.opt("arguments")
                     val name = args?.optString("name")
-                    if (name == "launch_secondary_app" || name == "prepare_secondary_app") {
+                    val options = (inputs as? JSONObject)?.takeIf { it.length() > 0 }
+                    val mainRead = name == "read_main_screen" || name == "observe_main_screen"
+                    val screenRead = mainRead || name == "read_secondary_screen" || name == "observe_secondary_screen"
+                    val primary = name == "navigate_main_screen" || name == "type_main_text" || name == "gesture_main_screen"
+                    if (name == "main_screen_status") {
+                        if (inputs != null && (inputs !is JSONObject || inputs.length() != 0)) toolError("No parameters accepted.")
+                        else if (main == null) shareDenied("Main access is unavailable.")
+                        else toolText(main.status().toString())
+                    } else if (name == "request_main_screen_access" || name == "end_main_screen_access") {
+                        val request = name == "request_main_screen_access"
+                        val value = options?.opt(if (request) "mode" else "access_id") as? String
+                        if (main == null) shareDenied("Main access is unavailable.")
+                        else if (options?.length() != 1 || value == null ||
+                            (if (request) value !in setOf("view", "control") else value.length != 36))
+                            toolError("Provide exactly the requested mode or access_id.")
+                        else if (request && value == "control" && sendGesture == null) shareDenied("This share is view only.")
+                        else if (!allowed()) return
+                        else if (!acceptAction(requestId)) toolError("Duplicate or rate-limited request. Do not retry.")
+                        else if (request) {
+                            val access = main.request(value == "control", ::allowed)
+                            toolText(JSONObject().put("mode", "pending").put("access_id", access)
+                                .put("instruction", "Ask the owner to choose in the phone sharing page. Stop and wait. Do not poll.").toString())
+                        } else {
+                            main.end(value)
+                            toolText("Main access ended. Observe the secondary display again before using it.")
+                        }
+                    } else if (name == "launch_main_app") {
+                        val pkg = options?.opt("package_name") as? String
+                        val frame = options?.opt("frame_id") as? String
+                        if (main == null || launchApp == null) shareDenied("Main control unavailable.")
+                        else if (options?.length() != 2 || frame?.length != 36 || pkg == null || pkg.length > 200 ||
+                            !pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+")))
+                            toolError("Provide a main frame ID and an exact Android package name.")
+                        else if (!allowed()) return
+                        else if (!acceptAction(requestId)) toolError("Duplicate or rate-limited launch. Do not retry.")
+                        else if (!main.launch(frame, pkg, ::allowed)) toolError(DotReason.ANDROID_REJECTED.message)
+                        else toolText("Main launch submitted. Observe the main screen to verify.")
+                    } else if (name == "launch_secondary_app" || name == "prepare_secondary_app") {
                         val prepare = name == "prepare_secondary_app"
                         val pkg = (inputs as? JSONObject)?.takeIf { it.length() == 1 }?.opt("package_name") as? String
                         val available = if (prepare) prepareApp != null else launchApp != null
@@ -266,8 +319,9 @@ internal class DotMcpTunnel(
                             }
                             toolText("Wait completed. No input sent.")
                         }
-                    } else if (name == "navigate_secondary_screen" || name == "type_secondary_text") {
-                        val navigation = name == "navigate_secondary_screen"
+                    } else if (name == "navigate_secondary_screen" || name == "type_secondary_text" ||
+                        name == "navigate_main_screen" || name == "type_main_text") {
+                        val navigation = name == "navigate_secondary_screen" || name == "navigate_main_screen"
                         val box = inputs as? JSONObject
                         val frame = box?.opt("frame_id") as? String
                         val kind = box?.opt("kind") as? String
@@ -279,17 +333,21 @@ internal class DotMcpTunnel(
                                 text.length <= (if (kind == "type") 120 else 2000) && text.none { it.isISOControl() && it != '\n' }
                             else -> false
                         }
-                        if (if (navigation) navigate == null else sendText == null)
-                            shareDenied("Secondary-display control is not allowed for this share.")
+                        if ((primary && main == null) || (if (navigation) navigate == null else sendText == null))
+                            shareDenied("Control is not allowed for this share.")
                         else if (frame?.length != 36 || kind == null || !valid)
                             toolError("Provide a fresh frame ID and a valid action. Paced typing supports up to 120 characters; insert supports up to 2000.")
                         else if (!allowed()) return
                         else if (!acceptAction(requestId)) toolError("This input was already handled or rate-limited; read the screen again.")
-                        else if ((if (navigation) navigate?.invoke(frame, kind, ::allowed)
-                            else sendText?.invoke(frame, kind, text.orEmpty(), ::allowed)) != true)
+                        else if (when {
+                                primary && navigation -> main?.navigate(frame, kind, ::allowed)
+                                primary -> main?.text(frame, kind, text.orEmpty(), ::allowed)
+                                navigation -> navigate?.invoke(frame, kind, ::allowed)
+                                else -> sendText?.invoke(frame, kind, text.orEmpty(), ::allowed)
+                            } != true)
                             toolError("The action did not complete on the shared display. Read it again before retrying.")
                         else toolText("Action submitted to the shared display. Read it again to verify.")
-                    } else if (name == "gesture_secondary_screen") {
+                    } else if (name == "gesture_secondary_screen" || name == "gesture_main_screen") {
                         val box = inputs as? JSONObject
                         val kind = box?.opt("kind") as? String
                         val frame = box?.opt("frame_id") as? String
@@ -297,8 +355,8 @@ internal class DotMcpTunnel(
                         val y = box?.opt("y") as? Int
                         val ex = if (kind != "swipe") x else box.opt("end_x") as? Int
                         val ey = if (kind != "swipe") y else box.opt("end_y") as? Int
-                        val action = sendGesture
-                        if (action == null) shareDenied("Secondary-display control is not allowed for this share.")
+                        val action = if (primary && sendGesture != null) main?.let { it::gesture } else sendGesture
+                        if (action == null) shareDenied("Control is not allowed for this share.")
                         else if (box == null || frame == null || frame.length != 36 || x == null || y == null ||
                             ex == null || ey == null || (kind == null || kind !in setOf("tap", "double_tap", "long_press", "swipe")) ||
                             box.length() != (if (kind == "swipe") 6 else 4))
@@ -307,7 +365,7 @@ internal class DotMcpTunnel(
                         else if (!acceptAction(requestId)) toolError("This gesture was already handled or rate-limited; read the screen again.")
                         else if (!action(frame, kind, x, y, ex, ey, ::allowed))
                             toolError("Gesture not accepted. Read a fresh frame and use its bounds.")
-                        else toolText("Gesture submitted on the secondary display. Read it again to verify.")
+                        else toolText("Gesture submitted on the shared display. Read it again to verify.")
                     } else if (name == "set_secondary_display_preset") {
                         val box = inputs as? JSONObject
                         val token = box?.opt("frame_id") as? String
@@ -319,7 +377,7 @@ internal class DotMcpTunnel(
                         else if (!acceptAction(requestId)) toolError("This preset request was already handled or rate-limited.")
                         else if (!selectPreset(token, preset, ::allowed)) toolError("The display preset could not be applied.")
                         else toolText("Preset applied. Observe the display again before sending input.")
-                    } else if (inputs != null && (inputs !is JSONObject || inputs.length() != 0)) {
+                    } else if (inputs != null && (inputs !is JSONObject || (!screenRead && options != null))) {
                         toolError("This tool does not accept parameters.")
                     } else if (name == "create_secondary_screen" || name == "release_secondary_screen") {
                         val creating = name == "create_secondary_screen"
@@ -334,24 +392,60 @@ internal class DotMcpTunnel(
                         val nodes = readNodes(::allowed)
                         frameCurrent = nodes.current
                         toolText(nodes.json)
-                    } else if (name !in setOf("read_secondary_screen", "read_secondary_detail", "observe_secondary_screen")) {
+                    } else if (!mainRead && name !in setOf("read_secondary_screen", "read_secondary_detail", "observe_secondary_screen")) {
                         toolError("Unknown secondary-display tool.")
                     } else {
                         val combined = name == "observe_secondary_screen"
+                        val recheck = if (combined && options != null) {
+                            if (options.length() != 1 || options.opt("allow_recheck") !is Boolean)
+                                return@respondSafely toolError("Only a boolean allow_recheck is supported.")
+                            options.getBoolean("allow_recheck")
+                        } else false
+                        val query = if (!mainRead && !combined && options != null) {
+                            if (options.keys().asSequence().any { it != "size" && it != "if_image_id" })
+                                return@respondSafely toolError("Unknown screen read parameter.")
+                            DotImageQuery.parse(options.opt("size"), options.opt("if_image_id"))
+                                ?: return@respondSafely toolError("Use standard or preview and a valid image_id.")
+                        } else null
                         if (!allowed()) return
-                        val packet = if (combined) observe(::allowed) else capture(name == "read_secondary_detail", ::allowed)
+                        val packet = if (mainRead) {
+                            if (main == null) return@respondSafely shareDenied("Main access unavailable.")
+                            val access = options?.opt("access_id") as? String
+                            val observeMain = name == "observe_main_screen"
+                            val size = options?.opt("size")
+                            if (access?.length != 36 || options.length() != (if (size == null) 1 else 2) ||
+                                size != null && (observeMain || size !in listOf("standard", "preview")))
+                                return@respondSafely toolError("Use a valid access_id. Only read_main_screen accepts a size.")
+                            main.capture(access, observeMain, size == "preview", ::allowed)
+                        } else if (combined) observe(recheck, ::allowed)
+                            else capture(name == "read_secondary_detail", query, ::allowed)
                         val bytes = packet.jpeg
-                        val metadata = if (combined) packet.metadata.toString() else null
+                        val metadata = if (mainRead || combined || query != null) packet.metadata.toString() else null
                         if (bytes.isEmpty() || bytes.size > 4_000_000 ||
                             (bytes.size + 2) / 3 * 4 + (metadata?.toByteArray()?.size ?: 0) > 5_500_000) {
                             invalidate()
-                            toolError("The secondary frame is empty or too large.")
+                            toolError("The frame is empty or too large.")
                         } else {
                             if (!allowed()) return
                             frameCurrent = packet.current
-                            val content = JSONArray().put(JSONObject().put("type", "image")
-                                .put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
-                            metadata?.let { content.put(JSONObject().put("type", "text").put("text", it)) }
+                            val content = JSONArray()
+                            if (!packet.sameJpeg || query?.ifImageId == null) {
+                                content.put(JSONObject().put("type", "image").put("mimeType", "image/jpeg")
+                                    .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+                            }
+                            metadata?.let {
+                                val part = JSONObject().put("type", "text").put("text", it)
+                                content.put(part)
+                                packet.stillRetained?.let { valid ->
+                                    val fields = packet.metadata
+                                    refreshHint = {
+                                        if (!valid()) {
+                                            fields.remove("frame_retained")
+                                            part.put("text", fields.toString())
+                                        }
+                                    }
+                                }
+                            }
                             JSONObject().put("content", content)
                         }
                     }
@@ -361,12 +455,13 @@ internal class DotMcpTunnel(
             if (payload == null) result.put("error", JSONObject().put("code", -32601).put("message", "Method not found"))
             else if (frameCurrent?.invoke() == false) {
                 frameCurrent = null
+                refreshHint = null
                 result.put("result", toolError(DotReason.FRAME_INVALID.message))
             } else result.put("result", payload)
             if (!allowed()) return
             request("/response", envelope.put("resp_code", 200).put("resp_type", "jsonrpc_response")
                 .put("resp_headers", JSONObject().put("Content-Type", JSONArray().put("application/json")))
-                .put("resp_json", result), shard, frameCurrent)
+                .put("resp_json", result), shard, frameCurrent, refreshHint)
         }
 
         private inline fun respondSafely(block: () -> JSONObject?): JSONObject? = try {
@@ -377,6 +472,41 @@ internal class DotMcpTunnel(
             toolError(DotReason.ANDROID_REJECTED.message)
         } catch (_: Exception) {
             toolError(DotReason.UNAVAILABLE.message)
+        }
+
+        private fun addMainTools(tools: JSONArray) {
+            fun textField() = JSONObject().put("type", "string")
+            fun choices(vararg names: String) = textField().put("enum", JSONArray(names.toList()))
+            fun access() = JSONObject().put("access_id", textField())
+            fun frame() = JSONObject().put("frame_id", textField())
+            tools.put(tool("main_screen_status",
+                "Check once for a phone-initiated grant or after the owner responds. No image. Never poll."))
+            tools.put(tool("request_main_screen_access",
+                "Only on explicit user intent to use the physical screen. Ask the phone owner once. " +
+                    "Prefer view. Stop and wait for phone approval. No automatic fallback from a secondary screen.",
+                readOnly = false, idempotent = false, properties = JSONObject().put("mode", choices("view", "control")),
+                required = listOf("mode")))
+            tools.put(tool("end_main_screen_access", "Cancel this pending request or revoke the main grant. Keep MCP online.",
+                readOnly = false, properties = access(), required = listOf("access_id")))
+            tools.put(tool("read_main_screen", "Read one approved main-screen image without an input credential.",
+                properties = access().put("size", choices("preview", "standard")), required = listOf("access_id")))
+            tools.put(tool("observe_main_screen", "Observe the approved main screen. Only verified control grants yield a single-use frame_id. No nodes.",
+                properties = access(), required = listOf("access_id")))
+            tools.put(tool("launch_main_app", "Launch one installed package on the approved main screen. Use a fresh main frame.",
+                readOnly = false, idempotent = false, properties = frame().put("package_name", textField()),
+                required = listOf("frame_id", "package_name")))
+            tools.put(tool("gesture_main_screen", "Use one fresh observe_main_screen frame. Coordinates are image pixels. Supply both end coordinates only for swipe.",
+                readOnly = false, idempotent = false, properties = frame()
+                    .put("kind", choices("tap", "double_tap", "long_press", "swipe"))
+                    .also { fields -> listOf("x", "y", "end_x", "end_y").forEach {
+                        fields.put(it, JSONObject().put("type", "integer").put("minimum", 0))
+                    } }, required = listOf("frame_id", "kind", "x", "y")))
+            tools.put(tool("navigate_main_screen", "Back or Home on the approved main screen. Use one fresh main frame.",
+                readOnly = false, idempotent = false, properties = frame().put("kind", choices("back", "home")),
+                required = listOf("frame_id", "kind")))
+            tools.put(tool("type_main_text", "Use a fresh main frame and a focused, non-password editor. Never submit secrets.",
+                readOnly = false, idempotent = false, properties = frame().put("kind", choices("insert", "type", "clear"))
+                    .put("text", textField().put("minLength", 1).put("maxLength", 2000)), required = listOf("frame_id", "kind")))
         }
 
         private fun tool(
@@ -393,7 +523,7 @@ internal class DotMcpTunnel(
         private fun toolError(message: String) = toolText(message).put("isError", true)
 
         private fun request(path: String, payload: JSONObject? = null, shard: String? = null,
-                            frameCurrent: (() -> Boolean)? = null): Pair<Int, String> {
+                            frameCurrent: (() -> Boolean)? = null, refreshHint: (() -> Unit)? = null): Pair<Int, String> {
             if (!allowed()) throw IOException("Share ended")
             // The endpoint is constant; never forward to a URL received from a tool call.
             val next = connect(URL("https://api.openai.com/v1/tunnels/$id$path"))
@@ -416,11 +546,14 @@ internal class DotMcpTunnel(
                     next.doOutput = true
                     next.setRequestProperty("Content-Type", "application/json")
                     next.setRequestProperty("x-tunnel-shard-token", requireNotNull(shard))
-                    val bytes = payload.toString().toByteArray(Charsets.UTF_8)
-                    next.setFixedLengthStreamingMode(bytes.size)
+                    // Only a small, text-only same_jpeg reply can lose its retention hint
+                    // while opening the connection. Keep fixed-length streaming for images.
+                    val bytes = if (refreshHint == null) payload.toString().toByteArray(Charsets.UTF_8) else null
+                    if (bytes != null) next.setFixedLengthStreamingMode(bytes.size)
                     next.outputStream.use {
                         if (!allowed() || frameCurrent?.invoke() == false) throw IOException("Request no longer current")
-                        it.write(bytes)
+                        refreshHint?.invoke()
+                        it.write(bytes ?: payload.toString().toByteArray(Charsets.UTF_8))
                     }
                 }
                 val code = next.responseCode

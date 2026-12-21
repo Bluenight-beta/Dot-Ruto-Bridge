@@ -76,6 +76,17 @@ class ActivityManagerService @Keep constructor(private val context: Context) :
         return true
     }
 
+    override fun startDotMainApp(packageName: String, expectedUniqueId: String): Boolean {
+        val id = Display.DEFAULT_DISPLAY
+        val display = context.getSystemService<DisplayManager>()?.getDisplay(id) ?: return false
+        val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        if (intent.component?.packageName != packageName || expectedUniqueId.isBlank() || !display.isValid ||
+            DisplayManagerGlobal.getInstance().getDisplayInfo(id)?.uniqueId != expectedUniqueId) return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        launchOnDisplay(intent, display, id)
+        return true
+    }
+
     override fun startActivity(intent: Intent, displayId: Int) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)

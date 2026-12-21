@@ -27,6 +27,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.rosan.ruto.R
 import com.rosan.ruto.dot.DotShareController
 import com.rosan.ruto.dot.messageRes
+import com.rosan.ruto.dot.titleRes
+import com.rosan.ruto.ui.activity.MainActivity
 import com.rosan.ruto.dot.DotShareSession.PreviewFrame
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -38,6 +40,23 @@ internal fun DotSharedPreview(link: DotShareController.Preview, onExit: () -> Un
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val turn = link.session.control.collectAsState().value
+    turn.main?.let { main ->
+        // A bubble can be embedded on another display. Approval is exclusive to the phone.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+            Text(stringResource(main.titleRes), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.dot_main_paused))
+            if (main.pending) Button(onClick = {
+                context.startActivity(MainActivity.dotIntent(context))
+            }) { Text(stringResource(R.string.dot_main_review)) }
+            OutlinedButton(onClick = { link.session.main.revoke(main) }) {
+                Text(stringResource(if (main.pending) R.string.dot_main_deny else R.string.dot_main_end))
+            }
+            TextButton(onClick = onExit) { Text(stringResource(R.string.ruto_close)) }
+        }
+        return
+    }
     var frame by remember(link, turn) { mutableStateOf<PreviewFrame?>(null) }
     var unavailable by remember(link, turn) { mutableStateOf(false) }
     var move by remember(link, turn) { mutableStateOf(!turn.owner) }

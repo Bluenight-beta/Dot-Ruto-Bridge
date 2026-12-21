@@ -29,7 +29,7 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/dot_launcher_shortcuts" />
         </activity>
-        <!-- Only the user-expanded, read-only preview can be embedded by System UI. -->
+        <!-- Only the protected secondary preview can be embedded by System UI. -->
         <activity
             android:name=".ui.activity.DotPreviewBubbleActivity"
             android:allowEmbedded="true"
