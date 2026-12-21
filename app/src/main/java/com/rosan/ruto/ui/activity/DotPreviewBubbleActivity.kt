@@ -49,7 +49,13 @@ class DotPreviewBubbleActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val current = DotShareController.preview.value
         if (intent.action == SHOW_BUBBLE) {
-            if (savedInstanceState != null || Build.VERSION.SDK_INT < 30) return finish()
+            if (savedInstanceState != null) return finish()
+            if (Build.VERSION.SDK_INT < 31) {
+                val fallback = current?.takeIf { it.current() }?.let { MainActivity.previewIntent(this, it.id) }
+                    ?: MainActivity.dotIntent(this)
+                startActivity(fallback)
+                return finish()
+            }
             onForeground = {
                 DotPreviewNotice.requestBubble(this@DotPreviewBubbleActivity, current)
                 finish()
@@ -61,6 +67,11 @@ class DotPreviewBubbleActivity : ComponentActivity() {
         when (intent.action) {
             Intent.ACTION_VIEW, VIEW_DISPLAY -> {
                 if (Build.VERSION.SDK_INT < 30 || intent.identifier != id) return finish()
+                // A notification or shortcut from the previous version may survive an upgrade.
+                if (Build.VERSION.SDK_INT < 31) {
+                    preview(id)
+                    return
+                }
                 if (intent.action == VIEW_DISPLAY) {
                     val turn = link.session.control.value
                     if (!link.announced || turn.main != null) return finish()

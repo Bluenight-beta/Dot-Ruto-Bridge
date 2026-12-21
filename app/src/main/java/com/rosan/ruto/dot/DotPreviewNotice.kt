@@ -40,7 +40,7 @@ internal object DotPreviewNotice {
 
     // The explicit launcher / sharing-page shortcut also offers a conversation to select
     // in SystemUI. The status card's View action instead falls back to the actual preview.
-    @RequiresApi(30)
+    @RequiresApi(31)
     suspend fun requestBubble(context: Context, link: DotShareController.Preview?) {
         val app = context.applicationContext
         val hint = when {
@@ -51,7 +51,7 @@ internal object DotPreviewNotice {
         Toast.makeText(app, hint, Toast.LENGTH_LONG).show()
     }
 
-    @RequiresApi(30)
+    @RequiresApi(31)
     suspend fun show(context: Context, link: DotShareController.Preview, offerConversation: Boolean = false): Boolean {
         if (!eligible(link)) return false
         val turn = link.session.control.value
@@ -75,10 +75,8 @@ internal object DotPreviewNotice {
         return runCatching { manager.notify(BUBBLE, notice) }.isSuccess
     }
 
-    @Suppress("DEPRECATION")
-    @RequiresApi(30)
+    @RequiresApi(31)
     private fun bubblesAllowed(manager: NotificationManager, channel: NotificationChannel): Boolean {
-        if (Build.VERSION.SDK_INT < 31) return manager.areBubblesAllowed() || channel.canBubble()
         if (!manager.areBubblesEnabled()) return false
         return when (manager.bubblePreference) {
             NotificationManager.BUBBLE_PREFERENCE_ALL -> true
@@ -87,7 +85,7 @@ internal object DotPreviewNotice {
         }
     }
 
-    @RequiresApi(30)
+    @RequiresApi(31)
     private fun conversation(context: Context, previewId: String, expand: Boolean): Notification? {
         val service = context.getSystemService(ShortcutManager::class.java) ?: return null
         val owner = Person.Builder().setKey("dot-local-owner")

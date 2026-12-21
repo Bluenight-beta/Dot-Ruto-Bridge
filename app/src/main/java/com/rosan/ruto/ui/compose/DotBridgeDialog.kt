@@ -290,7 +290,7 @@ fun DotBridgeScreen(onClose: () -> Unit, onPreview: (String) -> Unit) {
                             Text(t(R.string.dot_open_display))
                         }
                     }
-                    if (main == null && (working || turn?.paused == true) && Build.VERSION.SDK_INT >= 30) {
+                    if (main == null && (working || turn?.paused == true) && Build.VERSION.SDK_INT >= 31) {
                         TextButton(onClick = {
                             val current = DotShareController.preview.value
                             scope.launch { DotPreviewNotice.requestBubble(context, current) }
