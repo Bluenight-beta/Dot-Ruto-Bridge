@@ -41,6 +41,7 @@ class DotPreviewBubbleActivity : ComponentActivity() {
 
     private val windowToken = Any()
     private var embedded: DotShareController.Preview? = null
+    private var pendingTakeover: (suspend () -> Unit)? = null
     private var onForeground: (suspend () -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,11 +82,11 @@ class DotPreviewBubbleActivity : ComponentActivity() {
                 if (!ticket.matches(intent.action, link.session.control.value, id)) return finish()
                 // Notification takeover can only pause remote access. Returning it always
                 // needs a separate, explicit tap in the unlocked preview.
-                onForeground = {
+                pendingTakeover = {
                     try {
                         link.session.transfer(link.target, ticket.control) {
                             link.current() && !isFinishing && lifecycle.currentState == Lifecycle.State.RESUMED &&
-                                window.decorView.display?.displayId == Display.DEFAULT_DISPLAY
+                                hasWindowFocus() && window.decorView.display?.displayId == Display.DEFAULT_DISPLAY
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -106,8 +107,18 @@ class DotPreviewBubbleActivity : ComponentActivity() {
         }
     }
 
+    // On a cold launch onPostResume can run before the decor has a display.
+    // Consume this local request once, only while the preview is actually focused.
+    private fun takeOverIfFocused() {
+        val action = pendingTakeover ?: return
+        if (isFinishing || !hasWindowFocus() || lifecycle.currentState != Lifecycle.State.RESUMED) return
+        pendingTakeover = null
+        lifecycleScope.launch { action() }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) takeOverIfFocused()
         val link = embedded ?: return
         if (hasFocus && lifecycle.currentState == Lifecycle.State.RESUMED && !isFinishing && link.current())
             link.bubbles.focused(windowToken)
@@ -115,12 +126,14 @@ class DotPreviewBubbleActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        pendingTakeover = null
         embedded?.bubbles?.hidden(windowToken)
         super.onPause()
     }
 
     override fun onPostResume() {
         super.onPostResume()
+        takeOverIfFocused()
         if (hasWindowFocus() && !isFinishing) embedded?.bubbles?.focused(windowToken)
         val action = onForeground ?: return
         onForeground = null
